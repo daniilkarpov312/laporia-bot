@@ -47,6 +47,7 @@ main_menu = ReplyKeyboardMarkup(
         [KeyboardButton(text="🏆 Достижения")],
         [KeyboardButton(text="👨‍👩‍👧‍👦 Моя семья")],
         [KeyboardButton(text="📰 Лента семьи")],
+        [KeyboardButton(text="🍽 Уход и поручения")],
         [KeyboardButton(text="ℹ️ Помощь")]
     ],
     resize_keyboard=True
@@ -1226,7 +1227,8 @@ async def calendar_menu(message: Message):
     lines += [f"• {due} — {pet}: {title}" for _, pet, title, due, notes, done in rows]
     if not rows:
         lines.append("Активных напоминаний пока нет.")
-    buttons = [[InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")],
+    buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, notes, done in rows]
+    buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]
     await message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
@@ -1275,6 +1277,77 @@ async def reminder_date(message: Message, state: FSMContext):
     ok = await database.add_reminder(message.from_user.id, data["pet_id"], data["title"], due.isoformat())
     await state.clear()
     await message.answer("✅ Напоминание сохранено." if ok else "Не удалось сохранить напоминание.", reply_markup=main_menu)
+
+
+@dp.message(F.text == "🍽 Уход и поручения")
+async def care_menu(message: Message, state: FSMContext):
+    await state.clear()
+    pets = await database.get_pets(message.from_user.id)
+    if not pets:
+        await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
+        return
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"carepet_{p[0]}")] for p in pets]
+    buttons.append([InlineKeyboardButton(text="📋 Семейные поручения", callback_data="assignments")])
+    await message.answer("🍽 Выбери питомца, чтобы отметить уход или посмотреть поручения:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@dp.callback_query(F.data.startswith("carepet_"))
+async def care_pet(callback: CallbackQuery):
+    pet_id = int(callback.data.rsplit("_", 1)[1])
+    pets = await database.get_pets(callback.from_user.id)
+    pet = next((p for p in pets if p[0] == pet_id), None)
+    if not pet:
+        await callback.answer("Питомец не найден.", show_alert=True)
+        return
+    buttons = [[InlineKeyboardButton(text=label, callback_data=f"carelog_{pet_id}_{kind}")] for kind, label in [
+        ("Кормление", "🥣 Покормил(а)"), ("Вода", "💧 Обновил(а) воду"),
+        ("Прогулка", "🦮 Погулял(а)"), ("Лоток", "🧹 Убрал(а) лоток"),
+        ("Уход", "🪮 Уход / гигиена")
+    ]]
+    await callback.message.answer(f"Отметки ухода для {pet[1]}:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("carelog_"))
+async def care_log_save(callback: CallbackQuery):
+    parts = callback.data.split("_", 2)
+    pet_id, care_type = int(parts[1]), parts[2]
+    ok = await database.add_care_log(callback.from_user.id, pet_id, care_type)
+    await callback.answer("Отметка сохранена." if ok else "Не удалось сохранить.", show_alert=not ok)
+    if ok:
+        await callback.message.answer(f"✅ Отмечено: {care_type}. Семья увидит эту запись в общей ленте.")
+
+
+@dp.callback_query(F.data == "assignments")
+async def assignments_menu(callback: CallbackQuery):
+    rows = await database.get_family_assignments(callback.from_user.id)
+    lines = ["📋 Семейные поручения", ""]
+    buttons = []
+    for assignment_id, pet_name, title, assigned_to, assigned_by, due_on, completed in rows:
+        lines.append(f"• {pet_name}: {title}\n  Кому: ID {assigned_to}" + (f" · до {due_on}" if due_on else ""))
+        buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_done_{assignment_id}")])
+    if not rows:
+        lines.append("Пока нет активных поручений. Назначение новых поручений можно добавить из следующего этапа.")
+    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None)
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("assignment_done_"))
+async def assignment_done(callback: CallbackQuery):
+    assignment_id = int(callback.data.rsplit("_", 1)[1])
+    ok = await database.complete_family_assignment(callback.from_user.id, assignment_id)
+    await callback.answer("Поручение выполнено." if ok else "Не удалось выполнить.", show_alert=not ok)
+    if ok:
+        await callback.message.answer("✅ Поручение отмечено выполненным. Запись появится в ленте семьи.")
+
+
+@dp.callback_query(F.data.startswith("reminder_done_"))
+async def reminder_done(callback: CallbackQuery):
+    reminder_id = int(callback.data.rsplit("_", 1)[1])
+    ok = await database.complete_reminder(callback.from_user.id, reminder_id)
+    await callback.answer("Напоминание закрыто." if ok else "Не удалось обновить.", show_alert=not ok)
+    if ok:
+        await callback.message.answer("✅ Напоминание отмечено выполненным.")
 
 
 @dp.message(F.text == "📰 Лента семьи")
@@ -1375,9 +1448,29 @@ async def send_daily_tasks_to_user(user_id: int, chat_id: int, today: str):
     await database.mark_daily_delivery_sent(user_id, today)
 
 
+async def send_due_reminders():
+    now_iso = datetime.now(LOCAL_TZ).date().isoformat()
+    due = await database.get_due_reminders(now_iso)
+    for reminder_id, family_id, pet_name, title, remind_on, notes in due:
+        chats = await database.get_family_chats(family_id)
+        delivered = False
+        for user_id, chat_id in chats:
+            try:
+                await bot.send_message(chat_id, f"🔔 Напоминание для {pet_name}: {title}\\nДата: {remind_on}" + (f"\\n{notes}" if notes else ""))
+                delivered = True
+            except Exception as error:
+                print(f"Не удалось отправить напоминание пользователю {user_id}: {error}")
+        if delivered:
+            await database.mark_reminder_notified(reminder_id)
+
+
 async def daily_task_scheduler():
     while True:
         now = datetime.now(LOCAL_TZ)
+        try:
+            await send_due_reminders()
+        except Exception as error:
+            print(f"Ошибка проверки напоминаний: {error}")
         today = now.date().isoformat()
 
         if (now.hour, now.minute) >= (DAILY_SEND_HOUR, DAILY_SEND_MINUTE):
