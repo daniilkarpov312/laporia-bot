@@ -1,3 +1,4 @@
+
 import asyncio
 import os
 from datetime import datetime
@@ -43,7 +44,6 @@ main_menu = ReplyKeyboardMarkup(
     ],
     resize_keyboard=True
 )
-
 
 cancel_menu = ReplyKeyboardMarkup(
     keyboard=[
@@ -249,7 +249,9 @@ async def enter_birth_date(message: Message, state: FSMContext):
         )
 
         if birth_date.date() > datetime.now().date():
-            await message.answer("Дата рождения не может быть в будущем.")
+            await message.answer(
+                "Дата рождения не может быть в будущем."
+            )
             return
 
     except (ValueError, AttributeError):
@@ -360,13 +362,13 @@ async def enter_breed(message: Message, state: FSMContext):
 
 @dp.message(AddPet.weight)
 async def enter_weight(message: Message, state: FSMContext):
-    text = (message.text or "").strip()
+    value = (message.text or "").strip()
 
-    if text == "⏭ Пропустить":
+    if value == "⏭ Пропустить":
         weight = None
     else:
         try:
-            weight = float(text.replace(",", "."))
+            weight = float(value.replace(",", "."))
 
             if not 0 < weight <= 200:
                 await message.answer(
@@ -537,7 +539,6 @@ async def show_tasks(message: Message, user_id: int):
 
     text = "📅 ЕЖЕДНЕВНЫЕ ЗАДАНИЯ\n\n"
     buttons = []
-
     current_pet_id = None
 
     for task in tasks:
@@ -555,10 +556,9 @@ async def show_tasks(message: Message, user_id: int):
 
         if pet_id != current_pet_id:
             current_pet_id = pet_id
-            text += f"\n🐾 **{pet_name}**\n"
+            text += f"\n🐾 {pet_name}\n"
 
         status = "✅ Выполнено" if completed else "⏳ Не выполнено"
-
         rarity_text = " ✨ Редкое" if rarity == "Редкое" else ""
 
         text += (
@@ -577,7 +577,7 @@ async def show_tasks(message: Message, user_id: int):
                 )
             ])
 
-    # Старая еженедельная награда за 10 ежедневных заданий.
+    # Недельный челлендж
     challenge = await database.get_weekly_challenge(user_id)
 
     text += (
@@ -598,7 +598,7 @@ async def show_tasks(message: Message, user_id: int):
             )
         ])
 
-    # Благотворительное задание на весь аккаунт.
+    # Благотворительное задание
     charity = await database.get_weekly_charity_task(user_id)
 
     text += (
@@ -676,7 +676,10 @@ async def task_done(callback: CallbackQuery):
         show_alert=True
     )
 
-    response = f"🎉 Задание выполнено!\n\n⭐ Получено: {result['xp']} XP"
+    response = (
+        "🎉 Задание выполнено!\n\n"
+        f"⭐ Получено: {result['xp']} XP"
+    )
 
     if earned:
         response += "\n\n🏅 Новые достижения:\n"
@@ -691,7 +694,7 @@ async def task_done(callback: CallbackQuery):
 
 
 # =========================================================
-# ПОЛУЧЕНИЕ СТАРОЙ НЕДЕЛЬНОЙ НАГРАДЫ
+# НЕДЕЛЬНАЯ НАГРАДА
 # =========================================================
 
 @dp.callback_query(F.data == "claim_weekly")
@@ -779,7 +782,6 @@ async def complete_charity(callback: CallbackQuery):
 
 async def show_achievements(message: Message, user_id: int):
     achievements = await database.get_achievements(user_id)
-
     stats = await database.get_stats(user_id)
     streak = await database.get_streak(user_id)
 
@@ -867,7 +869,7 @@ async def help_message(message: Message):
 
 
 # =========================================================
-# ОБРАБОТЧИК НЕИЗВЕСТНЫХ СООБЩЕНИЙ
+# НЕИЗВЕСТНЫЕ СООБЩЕНИЯ
 # =========================================================
 
 @dp.message()
