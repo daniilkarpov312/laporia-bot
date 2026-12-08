@@ -1,7 +1,7 @@
 
 import asyncio
 import os
-from datetime import datetime
+from datetime import datetime, date
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher, F
@@ -45,6 +45,8 @@ main_menu = ReplyKeyboardMarkup(
         [KeyboardButton(text="⚖️ История веса")],
         [KeyboardButton(text="🗓 Календарь и напоминания")],
         [KeyboardButton(text="🏆 Достижения")],
+        [KeyboardButton(text="👨‍👩‍👧‍👦 Моя семья")],
+        [KeyboardButton(text="📰 Лента семьи")],
         [KeyboardButton(text="ℹ️ Помощь")]
     ],
     resize_keyboard=True
@@ -75,6 +77,9 @@ class AddPet(StatesGroup):
 
 class EditPet(StatesGroup):
     value = State()
+
+class FamilyJoin(StatesGroup):
+    invite_code = State()
 
 
 # =========================================================
@@ -502,9 +507,18 @@ async def show_pet(callback: CallbackQuery):
     if approximate_age:
         age = approximate_age
     elif birth_date:
-        age = datetime.strptime(
-            birth_date, "%Y-%m-%d"
-        ).strftime("%d.%m.%Y")
+        born = datetime.strptime(birth_date, "%Y-%m-%d").date()
+        today = datetime.now(LOCAL_TZ).date()
+        months = (today.year - born.year) * 12 + today.month - born.month
+        if today.day < born.day:
+            months -= 1
+        if months < 1:
+            age = f"{max((today - born).days, 0)} дн."
+        elif months < 24:
+            age = f"{months} мес."
+        else:
+            years, remaining_months = divmod(months, 12)
+            age = f"{years} г." + (f" {remaining_months} мес." if remaining_months else "")
     else:
         age = "Не указан"
 
@@ -1018,6 +1032,77 @@ async def achievements_menu(message: Message, state: FSMContext):
 
 
 # =========================================================
+# СЕМЕЙНЫЙ ДОСТУП
+# =========================================================
+
+@dp.message(F.text == "👨‍👩‍👧‍👦 Моя семья")
+@dp.message(Command("family"))
+async def family_menu(message: Message, state: FSMContext):
+    await state.clear()
+    info = await database.get_family_info(message.from_user.id)
+    lines = [
+        "👨‍👩‍👧‍👦 Семья Лапории",
+        "",
+        f"Участников: {info['member_count']}",
+        f"Код приглашения: {info['invite_code']}",
+        "",
+        "Отправь этот код близкому человеку — пусть он откроет бота и введёт /join.",
+        "",
+        "Участники:"
+    ]
+    for user_id, role, joined_at in info["members"]:
+        label = "Владелец" if role == "owner" else "Участник"
+        lines.append(f"• {label} · ID {user_id}")
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")],
+        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+    ])
+    await message.answer("\\n".join(lines), reply_markup=keyboard)
+
+
+@dp.callback_query(F.data == "family_join")
+@dp.message(Command("join"))
+async def family_join_start(event, state: FSMContext):
+    await state.clear()
+    await state.set_state(FamilyJoin.invite_code)
+    if isinstance(event, CallbackQuery):
+        await event.message.answer("Введи 8-значный код приглашения:")
+        await event.answer()
+    else:
+        await event.answer("Введи 8-значный код приглашения:")
+
+
+@dp.message(FamilyJoin.invite_code)
+async def family_join_finish(message: Message, state: FSMContext):
+    result = await database.join_family(message.from_user.id, message.text or "")
+    await state.clear()
+    messages = {
+        "ok": "🎉 Ты присоединился к семье! Теперь общие карточки питомцев и семейные записи доступны тебе.",
+        "invalid": "Код должен состоять из 8 символов. Попробуй ещё раз через /join.",
+        "not_found": "Такого кода не найдено. Проверь его у владельца семьи.",
+        "already_member": "Ты уже состоишь в этой семье.",
+        "in_other_family": "У тебя уже есть семейное пространство. Один аккаунт может состоять только в одной семье."
+    }
+    await message.answer(messages[result["status"]], reply_markup=main_menu)
+
+
+@dp.callback_query(F.data.startswith("family_remove_"))
+async def family_remove_member(callback: CallbackQuery):
+    try:
+        member_id = int(callback.data.rsplit("_", 1)[1])
+    except ValueError:
+        await callback.answer("Некорректный участник.", show_alert=True)
+        return
+    result = await database.leave_or_remove_member(callback.from_user.id, member_id)
+    if result["status"] == "ok":
+        await callback.answer("Участник исключён.")
+    elif result["status"] == "owner":
+        await callback.answer("Владельца семьи исключить нельзя.", show_alert=True)
+    else:
+        await callback.answer("Недостаточно прав или участник не найден.", show_alert=True)
+
+
+# =========================================================
 # ДНЕВНИК, ВЕС И КАЛЕНДАРЬ — ПОКА В РАЗРАБОТКЕ
 # =========================================================
 
@@ -1046,6 +1131,18 @@ async def calendar_menu(message: Message):
         "Этот раздел появится в следующем обновлении.",
         reply_markup=main_menu
     )
+
+
+@dp.message(F.text == "📰 Лента семьи")
+async def family_activity(message: Message):
+    rows = await database.get_activity_log(message.from_user.id)
+    if not rows:
+        await message.answer("📰 Пока событий нет. Когда семья начнёт вести дневник, отмечать уход и записывать вес, события появятся здесь.", reply_markup=main_menu)
+        return
+    lines = ["📰 Последние события семьи", ""]
+    for user_id, action, details, created_at in rows:
+        lines.append(f"• {action}: {details}\\n  Участник ID {user_id} · {created_at}")
+    await message.answer("\\n".join(lines), reply_markup=main_menu)
 
 
 # =========================================================
