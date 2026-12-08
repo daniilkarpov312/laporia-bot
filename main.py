@@ -81,6 +81,18 @@ class EditPet(StatesGroup):
 class FamilyJoin(StatesGroup):
     invite_code = State()
 
+class DiaryFlow(StatesGroup):
+    text = State()
+
+
+class WeightFlow(StatesGroup):
+    value = State()
+
+
+class ReminderFlow(StatesGroup):
+    title = State()
+    date = State()
+
 
 # =========================================================
 # СТАРТ
@@ -1107,30 +1119,158 @@ async def family_remove_member(callback: CallbackQuery):
 # =========================================================
 
 @dp.message(F.text == "📖 Дневник")
-async def diary_menu(message: Message):
-    await message.answer(
-        "📖 Дневник питомца\n\n"
-        "Этот раздел появится в следующем обновлении.",
-        reply_markup=main_menu
-    )
+async def diary_menu(message: Message, state: FSMContext):
+    await state.clear()
+    pets = await database.get_pets(message.from_user.id)
+    if not pets:
+        await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
+        return
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
+    await message.answer("📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@dp.callback_query(F.data.startswith("diary_"))
+async def diary_select(callback: CallbackQuery, state: FSMContext):
+    pet_id = int(callback.data.split("_")[1])
+    rows = await database.get_diary_entries(callback.from_user.id, pet_id)
+    lines = ["📖 Последние записи", ""]
+    lines += [f"• {kind} · {created}\\n{entry}\\nУчастник ID {author}\\n" for kind, entry, created, author in rows]
+    if not rows:
+        lines.append("Записей пока нет.")
+    await state.update_data(pet_id=pet_id)
+    await callback.message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ Добавить запись", callback_data=f"diary_new_{pet_id}")],
+        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+    ]))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("diary_new_"))
+async def diary_new(callback: CallbackQuery, state: FSMContext):
+    pet_id = int(callback.data.rsplit("_", 1)[1])
+    await state.update_data(pet_id=pet_id)
+    await state.set_state(DiaryFlow.text)
+    await callback.message.answer("Напиши заметку для дневника (до 2000 символов).")
+    await callback.answer()
+
+
+@dp.message(DiaryFlow.text)
+async def diary_save(message: Message, state: FSMContext):
+    value = (message.text or "").strip()
+    if not value or len(value) > 2000:
+        await message.answer("Запись должна быть до 2000 символов.")
+        return
+    data = await state.get_data()
+    ok = await database.add_diary_entry(message.from_user.id, data["pet_id"], value)
+    await state.clear()
+    await message.answer("✅ Запись добавлена." if ok else "Не удалось сохранить запись.", reply_markup=main_menu)
 
 
 @dp.message(F.text == "⚖️ История веса")
 async def weight_menu(message: Message):
-    await message.answer(
-        "⚖️ История веса\n\n"
-        "Этот раздел появится в следующем обновлении.",
-        reply_markup=main_menu
-    )
+    pets = await database.get_pets(message.from_user.id)
+    if not pets:
+        await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
+        return
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
+    await message.answer("⚖️ Выбери питомца:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@dp.callback_query(F.data.startswith("weight_"))
+async def weight_select(callback: CallbackQuery):
+    pet_id = int(callback.data.split("_")[1])
+    rows = await database.get_weight_history(callback.from_user.id, pet_id)
+    lines = ["⚖️ История веса", ""]
+    lines += [f"• {weight} кг — {recorded} · ID {author}" for weight, recorded, author in rows]
+    if not rows:
+        lines.append("История пока пустая.")
+    await callback.message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ Записать вес", callback_data=f"weight_new_{pet_id}")],
+        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+    ]))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("weight_new_"))
+async def weight_new(callback: CallbackQuery, state: FSMContext):
+    pet_id = int(callback.data.rsplit("_", 1)[1])
+    await state.update_data(pet_id=pet_id)
+    await state.set_state(WeightFlow.value)
+    await callback.message.answer("Введи вес в кг, например 4,25.")
+    await callback.answer()
+
+
+@dp.message(WeightFlow.value)
+async def weight_save(message: Message, state: FSMContext):
+    try:
+        value = float((message.text or "").replace(",", ".").strip())
+        if not 0 < value <= 200:
+            raise ValueError
+    except ValueError:
+        await message.answer("Введи вес от 0 до 200 кг.")
+        return
+    data = await state.get_data()
+    ok = await database.add_weight_record(message.from_user.id, data["pet_id"], value)
+    await state.clear()
+    await message.answer("✅ Вес записан." if ok else "Не удалось сохранить вес.", reply_markup=main_menu)
 
 
 @dp.message(F.text == "🗓 Календарь и напоминания")
 async def calendar_menu(message: Message):
-    await message.answer(
-        "🗓 Календарь и напоминания\n\n"
-        "Этот раздел появится в следующем обновлении.",
-        reply_markup=main_menu
-    )
+    rows = await database.get_reminders(message.from_user.id)
+    lines = ["🗓 Напоминания семьи", ""]
+    lines += [f"• {due} — {pet}: {title}" for _, pet, title, due, notes, done in rows]
+    if not rows:
+        lines.append("Активных напоминаний пока нет.")
+    buttons = [[InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")],
+               [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]
+    await message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@dp.callback_query(F.data == "reminder_add")
+async def reminder_start(callback: CallbackQuery, state: FSMContext):
+    pets = await database.get_pets(callback.from_user.id)
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"remindpet_{p[0]}")] for p in pets]
+    if not buttons:
+        await callback.answer("Сначала добавь питомца.", show_alert=True)
+        return
+    await callback.message.answer("Для какого питомца напоминание?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("remindpet_"))
+async def reminder_pet(callback: CallbackQuery, state: FSMContext):
+    pet_id = int(callback.data.split("_")[1])
+    await state.update_data(pet_id=pet_id)
+    await state.set_state(ReminderFlow.title)
+    await callback.message.answer("Что нужно напомнить?")
+    await callback.answer()
+
+
+@dp.message(ReminderFlow.title)
+async def reminder_title(message: Message, state: FSMContext):
+    title = (message.text or "").strip()
+    if not title or len(title) > 100:
+        await message.answer("Название — до 100 символов.")
+        return
+    await state.update_data(title=title)
+    await state.set_state(ReminderFlow.date)
+    await message.answer("Введи дату ДД.ММ.ГГГГ.")
+
+
+@dp.message(ReminderFlow.date)
+async def reminder_date(message: Message, state: FSMContext):
+    try:
+        due = datetime.strptime((message.text or "").strip(), "%d.%m.%Y").date()
+        if due < datetime.now(LOCAL_TZ).date():
+            raise ValueError
+    except ValueError:
+        await message.answer("Укажи сегодняшнюю или будущую дату ДД.ММ.ГГГГ.")
+        return
+    data = await state.get_data()
+    ok = await database.add_reminder(message.from_user.id, data["pet_id"], data["title"], due.isoformat())
+    await state.clear()
+    await message.answer("✅ Напоминание сохранено." if ok else "Не удалось сохранить напоминание.", reply_markup=main_menu)
 
 
 @dp.message(F.text == "📰 Лента семьи")
