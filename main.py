@@ -1537,7 +1537,9 @@ async def send_due_reminders():
                 delivered = True
             except Exception as error:
                 print(f"Не удалось отправить напоминание пользователю {user_id}: {error}")
-        if delivered:
+        if chats:
+            # Отправляем одно уведомление на напоминание: не дублируем его
+            # участникам, которым сообщение уже доставилось, при частичном сбое.
             await database.mark_reminder_notified(reminder_id)
 
 
