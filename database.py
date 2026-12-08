@@ -1150,12 +1150,31 @@ async def join_family(user_id, invite_code):
             return {"status": "not_found"}
         family_id = family[0]
         cursor = await db.execute(
-            "SELECT family_id FROM family_members WHERE user_id = ?", (user_id,)
+            "SELECT family_id, role FROM family_members WHERE user_id = ?", (user_id,)
         )
         existing = await cursor.fetchone()
         if existing:
-            await db.rollback()
-            return {"status": "already_member" if existing[0] == family_id else "in_other_family"}
+            if existing[0] == family_id:
+                await db.rollback()
+                return {"status": "already_member"}
+            # Разрешаем перейти из автоматически созданной пустой личной семьи.
+            cursor = await db.execute(
+                "SELECT COUNT(*) FROM pets WHERE family_id = ?", (existing[0],)
+            )
+            pet_count = (await cursor.fetchone())[0]
+            cursor = await db.execute(
+                "SELECT COUNT(*) FROM family_members WHERE family_id = ?", (existing[0],)
+            )
+            member_count = (await cursor.fetchone())[0]
+            cursor = await db.execute(
+                "SELECT owner_id FROM families WHERE id = ?", (existing[0],)
+            )
+            old_owner = await cursor.fetchone()
+            if pet_count or member_count != 1 or not old_owner or old_owner[0] != user_id:
+                await db.rollback()
+                return {"status": "in_other_family"}
+            await db.execute("DELETE FROM family_members WHERE user_id = ?", (user_id,))
+            await db.execute("DELETE FROM families WHERE id = ?", (existing[0],))
         await db.execute(
             "INSERT INTO family_members (family_id, user_id, role) VALUES (?, ?, 'member')",
             (family_id, user_id)
