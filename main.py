@@ -1074,7 +1074,7 @@ async def family_menu(message: Message, state: FSMContext):
         *member_buttons,
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ])
-    await message.answer("\\n".join(lines), reply_markup=keyboard)
+    await message.answer("\n".join(lines), reply_markup=keyboard)
 
 
 @dp.callback_query(F.data == "family_join")
@@ -1134,16 +1134,16 @@ async def diary_menu(message: Message, state: FSMContext):
     await message.answer("📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
-@dp.callback_query(F.data.regexp(r"^diary_\\d+$"))
+@dp.callback_query(F.data.regexp(r"^diary_\d+$"))
 async def diary_select(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.split("_")[1])
     rows = await database.get_diary_entries(callback.from_user.id, pet_id)
     lines = ["📖 Последние записи", ""]
-    lines += [f"• {kind} · {created}\\n{entry}\\nУчастник ID {author}\\n" for kind, entry, created, author in rows]
+    lines += [f"• {kind} · {created}\n{entry}\nУчастник ID {author}\n" for kind, entry, created, author in rows]
     if not rows:
         lines.append("Записей пока нет.")
     await state.update_data(pet_id=pet_id)
-    await callback.message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Добавить запись", callback_data=f"diary_new_{pet_id}")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ]))
@@ -1181,7 +1181,7 @@ async def weight_menu(message: Message):
     await message.answer("⚖️ Выбери питомца:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
-@dp.callback_query(F.data.regexp(r"^weight_\\d+$"))
+@dp.callback_query(F.data.regexp(r"^weight_\d+$"))
 async def weight_select(callback: CallbackQuery):
     pet_id = int(callback.data.split("_")[1])
     rows = await database.get_weight_history(callback.from_user.id, pet_id)
@@ -1189,7 +1189,7 @@ async def weight_select(callback: CallbackQuery):
     lines += [f"• {weight} кг — {recorded} · ID {author}" for weight, recorded, author in rows]
     if not rows:
         lines.append("История пока пустая.")
-    await callback.message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Записать вес", callback_data=f"weight_new_{pet_id}")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ]))
@@ -1230,7 +1230,7 @@ async def calendar_menu(message: Message):
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, notes, done in rows]
     buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]
-    await message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @dp.callback_query(F.data == "reminder_add")
@@ -1358,8 +1358,8 @@ async def family_activity(message: Message):
         return
     lines = ["📰 Последние события семьи", ""]
     for user_id, action, details, created_at in rows:
-        lines.append(f"• {action}: {details}\\n  Участник ID {user_id} · {created_at}")
-    await message.answer("\\n".join(lines), reply_markup=main_menu)
+        lines.append(f"• {action}: {details}\n  Участник ID {user_id} · {created_at}")
+    await message.answer("\n".join(lines), reply_markup=main_menu)
 
 
 # =========================================================
@@ -1456,7 +1456,7 @@ async def send_due_reminders():
         delivered = False
         for user_id, chat_id in chats:
             try:
-                await bot.send_message(chat_id, f"🔔 Напоминание для {pet_name}: {title}\\nДата: {remind_on}" + (f"\\n{notes}" if notes else ""))
+                await bot.send_message(chat_id, f"🔔 Напоминание для {pet_name}: {title}\nДата: {remind_on}" + (f"\n{notes}" if notes else ""))
                 delivered = True
             except Exception as error:
                 print(f"Не удалось отправить напоминание пользователю {user_id}: {error}")
