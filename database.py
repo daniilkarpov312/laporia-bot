@@ -34,6 +34,11 @@ async def init_db():
             )
         """)
 
+        cursor = await db.execute("PRAGMA table_info(reminders)")
+        reminder_columns = [row[1] for row in await cursor.fetchall()]
+        if "notified_at" not in reminder_columns:
+            await db.execute("ALTER TABLE reminders ADD COLUMN notified_at TIMESTAMP")
+
         cursor = await db.execute("PRAGMA table_info(pets)")
         columns = [row[1] for row in await cursor.fetchall()]
 
@@ -1381,3 +1386,67 @@ async def get_activity_log(user_id, limit=30):
             ORDER BY id DESC LIMIT ?
         """, (family_id, limit))
         return await cursor.fetchall()
+
+
+async def get_due_reminders(now_iso):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            SELECT r.id, r.family_id, p.name, r.title, r.remind_on, r.notes
+            FROM reminders r JOIN pets p ON p.id = r.pet_id
+            WHERE r.remind_on <= ? AND r.completed = 0 AND r.notified_at IS NULL
+            ORDER BY r.remind_on, r.id
+        """, (now_iso,))
+        return await cursor.fetchall()
+
+
+async def get_family_chats(family_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            SELECT u.user_id, u.chat_id
+            FROM family_members m JOIN bot_users u ON u.user_id = m.user_id
+            WHERE m.family_id = ? AND u.is_active = 1
+        """, (family_id,))
+        return await cursor.fetchall()
+
+
+async def mark_reminder_notified(reminder_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("""
+            UPDATE reminders SET notified_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND notified_at IS NULL
+        """, (reminder_id,))
+        await db.commit()
+
+
+async def get_family_assignments(user_id, include_completed=False):
+    family_id = await get_or_create_family(user_id)
+    async with aiosqlite.connect(DB_NAME) as db:
+        query = """
+            SELECT a.id, p.name, a.title, a.assigned_user_id,
+                   a.assigned_by, a.due_on, a.completed
+            FROM task_assignments a JOIN pets p ON p.id = a.pet_id
+            WHERE a.family_id = ?
+        """
+        if not include_completed:
+            query += " AND a.completed = 0"
+        query += " ORDER BY a.completed, a.due_on, a.id"
+        cursor = await db.execute(query, (family_id,))
+        return await cursor.fetchall()
+
+
+async def complete_family_assignment(user_id, assignment_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await get_family_id(user_id)
+        if family_id is None:
+            return False
+        cursor = await db.execute("""
+            UPDATE task_assignments SET completed = 1
+            WHERE id = ? AND family_id = ? AND completed = 0
+        """, (assignment_id, family_id))
+        if cursor.rowcount:
+            await db.execute("""
+                INSERT INTO activity_logs (family_id, user_id, action, details)
+                VALUES (?, ?, 'Выполнено поручение', ?)
+            """, (family_id, user_id, f"Поручение №{assignment_id}"))
+        await db.commit()
+        return cursor.rowcount == 1
