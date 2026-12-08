@@ -1,4 +1,5 @@
 import aiosqlite
+import random
 from datetime import date, timedelta
 
 DB_NAME = "laporia.db"
@@ -58,6 +59,22 @@ async def init_db():
                 UNIQUE(user_id, pet_id, task_date, task_key)
             )
         """)
+
+        # Миграция: добавляем сложность и редкость заданий.
+        cursor = await db.execute("PRAGMA table_info(daily_tasks)")
+        task_columns = [row[1] for row in await cursor.fetchall()]
+
+        if "difficulty" not in task_columns:
+            await db.execute("""
+                ALTER TABLE daily_tasks
+                ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'Обычное'
+            """)
+
+        if "rarity" not in task_columns:
+            await db.execute("""
+                ALTER TABLE daily_tasks
+                ADD COLUMN rarity TEXT NOT NULL DEFAULT 'Обычное'
+            """)
 
         await db.execute("""
             CREATE TABLE IF NOT EXISTS achievements (
@@ -151,55 +168,133 @@ async def get_pet(user_id, pet_id):
         return await cursor.fetchone()
 
 
+# Формат задания:
+# key, title, description, xp, difficulty, rarity
+
 TASKS = {
     "Кошка": [
-        ("play", "Поиграйте вместе 10 минут",
-         "Устройте короткую игру с безопасной игрушкой.", 15),
-        ("sniff", "Организуйте игру на поиск",
-         "Спрячьте несколько кусочков привычного корма.", 15),
-        ("toy_check", "Проверьте игрушки",
-         "Уберите игрушки с повреждёнными деталями.", 10),
-        ("water", "Обновите питьевую воду",
-         "Вымойте миску и налейте свежую воду.", 10),
-        ("brush", "Уделите время уходу",
-         "Аккуратно расчешите питомца, если он к этому привык.", 15),
-        ("observe", "Понаблюдайте за настроением",
-         "Отметьте аппетит, активность и поведение питомца.", 10),
-        ("environment", "Обогатите пространство",
-         "Добавьте коробку или безопасное место для наблюдения.", 15),
-        ("training", "Закрепите полезный навык",
-         "Проведите короткое позитивное занятие.", 15),
+        (
+            "water", "Обновить питьевую воду",
+            "Вымойте миску и налейте свежую воду.",
+            5, "Лёгкое", "Обычное"
+        ),
+        (
+            "toy_check", "Проверить игрушки",
+            "Уберите игрушки с повреждёнными деталями.",
+            10, "Лёгкое", "Обычное"
+        ),
+        (
+            "observe", "Понаблюдать за настроением",
+            "Отметьте аппетит, активность и поведение питомца.",
+            10, "Лёгкое", "Обычное"
+        ),
+        (
+            "play", "Поиграть вместе 10 минут",
+            "Устройте короткую игру с безопасной игрушкой.",
+            15, "Обычное", "Обычное"
+        ),
+        (
+            "brush", "Уделить время уходу",
+            "Аккуратно расчешите питомца, если он к этому привык.",
+            20, "Обычное", "Обычное"
+        ),
+        (
+            "sniff", "Организовать игру на поиск",
+            "Спрячьте несколько кусочков привычного корма.",
+            30, "Среднее", "Обычное"
+        ),
+        (
+            "environment", "Обогатить пространство",
+            "Добавьте коробку или безопасное место для наблюдения.",
+            35, "Среднее", "Обычное"
+        ),
+        (
+            "training", "Закрепить полезный навык",
+            "Проведите короткое позитивное занятие.",
+            50, "Сложное", "Обычное"
+        ),
     ],
 
     "Собака": [
-        ("walk", "Исследуйте новый маршрут",
-         "Выберите спокойный и безопасный маршрут для прогулки.", 15),
-        ("sniff", "Устройте игру на поиск",
-         "Предложите собаке найти несколько кусочков привычного корма.", 15),
-        ("training", "Потренируйте команду",
-         "Повторите знакомую команду с похвалой.", 15),
-        ("toy_check", "Проверьте игрушки и амуницию",
-         "Убедитесь, что игрушки, поводок и застёжки целы.", 10),
-        ("water", "Обновите питьевую воду",
-         "Вымойте миску и налейте свежую воду.", 10),
-        ("groom", "Уделите время уходу",
-         "Аккуратно расчешите питомца, если он привык к процедуре.", 15),
-        ("paws", "Осмотрите лапы",
-         "После прогулки проверьте подушечки лап.", 10),
-        ("play", "Поиграйте вместе",
-         "Выберите подходящую питомцу спокойную игру.", 15),
+        (
+            "water", "Обновить питьевую воду",
+            "Вымойте миску и налейте свежую воду.",
+            5, "Лёгкое", "Обычное"
+        ),
+        (
+            "toy_check", "Проверить игрушки и амуницию",
+            "Убедитесь, что игрушки, поводок и застёжки целы.",
+            10, "Лёгкое", "Обычное"
+        ),
+        (
+            "paws", "Осмотреть лапы",
+            "После прогулки проверьте подушечки лап.",
+            10, "Лёгкое", "Обычное"
+        ),
+        (
+            "play", "Поиграть вместе",
+            "Выберите подходящую питомцу игру.",
+            15, "Обычное", "Обычное"
+        ),
+        (
+            "groom", "Уделить время уходу",
+            "Аккуратно расчешите питомца, если он привык.",
+            20, "Обычное", "Обычное"
+        ),
+        (
+            "sniff", "Устроить игру на поиск",
+            "Предложите найти несколько кусочков привычного корма.",
+            30, "Среднее", "Обычное"
+        ),
+        (
+            "walk", "Исследовать новый маршрут",
+            "Выберите спокойный и безопасный маршрут для прогулки.",
+            35, "Среднее", "Обычное"
+        ),
+        (
+            "training", "Потренировать команду",
+            "Повторите знакомую команду с похвалой.",
+            50, "Сложное", "Обычное"
+        ),
     ],
 }
 
 
 COMMON_TASKS = [
-    ("photo", "Сделайте памятное фото",
-     "Сохраните сегодняшний момент в истории питомца.", 10),
-    ("bond", "Проведите время вместе",
-     "Выделите несколько минут на спокойное общение.", 10),
-    ("weigh_note", "Обновите заметки о питомце",
-     "Запишите наблюдение о привычках или активности.", 10),
+    (
+        "photo", "Сделать памятное фото",
+        "Сохраните сегодняшний момент в истории питомца.",
+        5, "Лёгкое", "Обычное"
+    ),
+    (
+        "bond", "Провести время вместе",
+        "Выделите несколько минут на спокойное общение.",
+        15, "Обычное", "Обычное"
+    ),
+    (
+        "weigh_note", "Обновить заметки о питомце",
+        "Запишите наблюдение о привычках или активности.",
+        10, "Лёгкое", "Обычное"
+    ),
 ]
+
+
+RARE_TASKS = {
+    "Кошка": [
+        (
+            "cat_rare_quest", "Домашний квест",
+            "Подготовьте несколько безопасных точек с игрушками и привычным кормом.",
+            80, "Особое", "Редкое"
+        ),
+    ],
+    "Собака": [
+        (
+            "dog_rare_quest", "Большой поисковый квест",
+            "Организуйте несколько безопасных этапов поиска привычного лакомства.",
+            90, "Особое", "Редкое"
+        ),
+    ],
+}
 
 
 async def ensure_daily_tasks(user_id, pets):
@@ -210,26 +305,48 @@ async def ensure_daily_tasks(user_id, pets):
             pet_id, name, animal_type = pet[0], pet[1], pet[2]
 
             pool = TASKS.get(animal_type, TASKS["Кошка"])
-            offset = (date.today().toordinal() + pet_id * 3) % len(pool)
-            rotated = pool[offset:] + pool[:offset]
 
-            selected = rotated[:2] + [
-                COMMON_TASKS[
-                    (date.today().toordinal() + pet_id)
-                    % len(COMMON_TASKS)
-                ]
-            ]
+            easy = [task for task in pool if task[4] == "Лёгкое"]
+            normal = [task for task in pool if task[4] == "Обычное"]
+            medium = [task for task in pool if task[4] == "Среднее"]
+            hard = [task for task in pool if task[4] == "Сложное"]
 
-            for key, title, description, xp in selected:
+            selected = []
+
+            # Первое задание: лёгкое.
+            if easy:
+                selected.append(random.choice(easy))
+
+            # Второе задание: обычное.
+            if normal:
+                selected.append(random.choice(normal))
+
+            # Третье задание: среднее или сложное.
+            challenging = medium + hard
+
+            if challenging:
+                selected.append(random.choice(challenging))
+
+            # Редкое задание появляется с вероятностью 15%.
+            rare_pool = RARE_TASKS.get(animal_type, [])
+
+            if rare_pool and random.random() < 0.15:
+                selected[-1] = random.choice(rare_pool)
+
+            # Добавляем общие задания, если в наборе меньше трёх.
+            while len(selected) < 3:
+                selected.append(random.choice(COMMON_TASKS))
+
+            for key, title, description, xp, difficulty, rarity in selected:
                 await db.execute("""
                     INSERT OR IGNORE INTO daily_tasks (
                         user_id, pet_id, task_date, task_key,
-                        title, description, xp
+                        title, description, xp, difficulty, rarity
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     user_id, pet_id, today, key,
-                    title, description, xp
+                    title, description, xp, difficulty, rarity
                 ))
 
         await db.commit()
@@ -239,7 +356,8 @@ async def get_daily_tasks(user_id):
     async with aiosqlite.connect(DB_NAME) as db:
         cursor = await db.execute("""
             SELECT t.id, t.pet_id, p.name, t.title,
-                   t.description, t.xp, t.completed
+                   t.description, t.xp, t.completed,
+                   t.difficulty, t.rarity
             FROM daily_tasks t
             JOIN pets p ON p.id = t.pet_id
             WHERE t.user_id = ? AND t.task_date = ?
