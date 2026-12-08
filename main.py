@@ -106,7 +106,7 @@ async def cancel_add(message: Message, state: FSMContext):
     await state.clear()
 
     await message.answer(
-        "Добавление питомца отменено.",
+        "Действие отменено. Ты вернулся в главное меню.",
         reply_markup=main_menu
     )
 
@@ -807,9 +807,14 @@ async def show_tasks(message: Message, user_id: int):
             )
         ])
 
-    keyboard = InlineKeyboardMarkup(
-        inline_keyboard=buttons
-    ) if buttons else None
+    buttons.append([
+        InlineKeyboardButton(
+            text="🏠 Главное меню",
+            callback_data="back_main"
+        )
+    ])
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=buttons)
 
     await message.answer(
         text,
@@ -997,7 +1002,12 @@ async def show_achievements(message: Message, user_id: int):
 
             text += f"{title}\n"
 
-    await message.answer(text)
+    await message.answer(
+        text,
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        ])
+    )
 
 
 @dp.message(Command("achievements"))
@@ -1052,7 +1062,10 @@ async def help_message(message: Message):
         "📅 Ежедневные задания — задания для каждого питомца.\n"
         "💚 Доброе дело недели — благотворительные задания.\n"
         "🏆 Достижения — твои награды и прогресс.\n\n"
-        "Выбирай нужный раздел в главном меню."
+        "Выбирай нужный раздел в главном меню.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        ])
     )
 
 
