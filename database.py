@@ -278,6 +278,15 @@ async def register_user(user_id, chat_id):
         """, (user_id, chat_id))
         await db.commit()
 
+    # Создаём личную семью при первом запуске и привязываем прежние карточки.
+    family_id = await get_or_create_family(user_id)
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute(
+            "UPDATE pets SET family_id = ? WHERE user_id = ? AND family_id IS NULL",
+            (family_id, user_id)
+        )
+        await db.commit()
+
 
 async def get_active_users():
     async with aiosqlite.connect(DB_NAME) as db:
