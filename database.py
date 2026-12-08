@@ -42,6 +42,113 @@ async def init_db():
                 "ALTER TABLE pets ADD COLUMN approximate_age TEXT"
             )
 
+        # Семьи и совместный доступ
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS families (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL DEFAULT 'Моя семья',
+                owner_id INTEGER NOT NULL,
+                invite_code TEXT UNIQUE NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS family_members (
+                family_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL UNIQUE,
+                role TEXT NOT NULL DEFAULT 'member',
+                joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (family_id, user_id)
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS diary_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                pet_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                entry_type TEXT NOT NULL DEFAULT 'Заметка',
+                text TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS weight_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                pet_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                weight REAL NOT NULL,
+                recorded_on TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                pet_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                remind_on TEXT NOT NULL,
+                notes TEXT,
+                completed INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS care_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                pet_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                care_type TEXT NOT NULL,
+                notes TEXT,
+                logged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS task_assignments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                pet_id INTEGER NOT NULL,
+                assigned_user_id INTEGER NOT NULL,
+                assigned_by INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                due_on TEXT,
+                completed INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS activity_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                family_id INTEGER NOT NULL,
+                pet_id INTEGER,
+                user_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                details TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor = await db.execute("PRAGMA table_info(pets)")
+        pet_columns = [row[1] for row in await cursor.fetchall()]
+        if "family_id" not in pet_columns:
+            await db.execute("ALTER TABLE pets ADD COLUMN family_id INTEGER")
+
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_family_members_user
+            ON family_members(user_id)
+        """)
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_diary_family_pet
+            ON diary_entries(family_id, pet_id, created_at)
+        """)
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_reminders_family_date
+            ON reminders(family_id, remind_on, completed)
+        """)
+
         await db.execute("""
             CREATE TABLE IF NOT EXISTS owner_progress (
                 user_id INTEGER PRIMARY KEY,
@@ -223,15 +330,16 @@ async def add_pet(
     breed=None,
     weight=None
 ):
+    family_id = await get_or_create_family(user_id)
     async with aiosqlite.connect(DB_NAME) as db:
         cursor = await db.execute("""
             INSERT INTO pets (
-                user_id, name, animal_type, birth_date,
+                user_id, family_id, name, animal_type, birth_date,
                 approximate_age, gender, breed, weight
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            user_id, name, animal_type, birth_date,
+            user_id, family_id, name, animal_type, birth_date,
             approximate_age, gender, breed, weight
         ))
 
@@ -255,9 +363,12 @@ async def update_pet_field(user_id, pet_id, field, value):
         return False
 
     async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await get_family_id(user_id)
+        if family_id is None:
+            return False
         cursor = await db.execute(
-            f"UPDATE pets SET {field} = ? WHERE user_id = ? AND id = ?",
-            (value, user_id, pet_id)
+            f"UPDATE pets SET {field} = ? WHERE family_id = ? AND id = ?",
+            (value, family_id, pet_id)
         )
         await db.commit()
         return cursor.rowcount == 1
@@ -269,9 +380,9 @@ async def get_pets(user_id):
             SELECT id, name, animal_type, birth_date,
                    approximate_age, gender, breed, weight
             FROM pets
-            WHERE user_id = ?
+            WHERE family_id = ?
             ORDER BY id DESC
-        """, (user_id,))
+        """, (await get_family_id(user_id),))
 
         return await cursor.fetchall()
 
@@ -282,8 +393,8 @@ async def get_pet(user_id, pet_id):
             SELECT id, name, animal_type, birth_date,
                    approximate_age, gender, breed, weight
             FROM pets
-            WHERE user_id = ? AND id = ?
-        """, (user_id, pet_id))
+            WHERE family_id = ? AND id = ?
+        """, (await get_family_id(user_id), pet_id))
 
         return await cursor.fetchone()
 
@@ -946,3 +1057,299 @@ async def complete_weekly_charity_task(user_id):
             "xp": 50,
             "achievement_earned": achievement_earned
         }
+
+
+# =========================================================
+# СЕМЬЯ, ДНЕВНИК, ВЕС, НАПОМИНАНИЯ И ЖУРНАЛ
+# =========================================================
+
+import secrets
+import string
+
+
+async def get_family_id(user_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute(
+            "SELECT family_id FROM family_members WHERE user_id = ?",
+            (user_id,)
+        )
+        row = await cursor.fetchone()
+        return row[0] if row else None
+
+
+async def get_or_create_family(user_id):
+    family_id = await get_family_id(user_id)
+    if family_id is not None:
+        return family_id
+
+    code = "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(8))
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        cursor = await db.execute(
+            "SELECT family_id FROM family_members WHERE user_id = ?",
+            (user_id,)
+        )
+        row = await cursor.fetchone()
+        if row:
+            await db.commit()
+            return row[0]
+
+        cursor = await db.execute(
+            "INSERT INTO families (name, owner_id, invite_code) VALUES (?, ?, ?)",
+            ("Семья Лапории", user_id, code)
+        )
+        family_id = cursor.lastrowid
+        await db.execute(
+            "INSERT INTO family_members (family_id, user_id, role) VALUES (?, ?, 'owner')",
+            (family_id, user_id)
+        )
+        await db.commit()
+    return family_id
+
+
+async def get_family_info(user_id):
+    family_id = await get_or_create_family(user_id)
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            SELECT f.name, f.invite_code, f.owner_id,
+                   (SELECT COUNT(*) FROM family_members m WHERE m.family_id = f.id)
+            FROM families f WHERE f.id = ?
+        """, (family_id,))
+        info = await cursor.fetchone()
+        cursor = await db.execute("""
+            SELECT m.user_id, m.role, m.joined_at
+            FROM family_members m WHERE m.family_id = ?
+            ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.joined_at
+        """, (family_id,))
+        members = await cursor.fetchall()
+        return {"id": family_id, "name": info[0], "invite_code": info[1],
+                "owner_id": info[2], "member_count": info[3], "members": members}
+
+
+async def join_family(user_id, invite_code):
+    code = (invite_code or "").strip().upper()
+    if len(code) != 8:
+        return {"status": "invalid"}
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        cursor = await db.execute(
+            "SELECT id FROM families WHERE invite_code = ?", (code,)
+        )
+        family = await cursor.fetchone()
+        if not family:
+            await db.rollback()
+            return {"status": "not_found"}
+        family_id = family[0]
+        cursor = await db.execute(
+            "SELECT family_id FROM family_members WHERE user_id = ?", (user_id,)
+        )
+        existing = await cursor.fetchone()
+        if existing:
+            await db.rollback()
+            return {"status": "already_member" if existing[0] == family_id else "in_other_family"}
+        await db.execute(
+            "INSERT INTO family_members (family_id, user_id, role) VALUES (?, ?, 'member')",
+            (family_id, user_id)
+        )
+        await db.commit()
+    return {"status": "ok", "family_id": family_id}
+
+
+async def leave_or_remove_member(actor_id, member_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute(
+            "SELECT family_id, role FROM family_members WHERE user_id = ?", (actor_id,)
+        )
+        actor = await cursor.fetchone()
+        if not actor or actor[1] != "owner":
+            return {"status": "forbidden"}
+        cursor = await db.execute(
+            "SELECT role FROM family_members WHERE family_id = ? AND user_id = ?",
+            (actor[0], member_id)
+        )
+        target = await cursor.fetchone()
+        if not target:
+            return {"status": "missing"}
+        if target[0] == "owner":
+            return {"status": "owner"}
+        await db.execute(
+            "DELETE FROM family_members WHERE family_id = ? AND user_id = ?",
+            (actor[0], member_id)
+        )
+        await db.commit()
+    return {"status": "ok"}
+
+
+async def _family_pet(db, user_id, pet_id):
+    cursor = await db.execute(
+        "SELECT family_id FROM family_members WHERE user_id = ?", (user_id,)
+    )
+    row = await cursor.fetchone()
+    if not row:
+        return None
+    cursor = await db.execute(
+        "SELECT id FROM pets WHERE id = ? AND family_id = ?", (pet_id, row[0])
+    )
+    return row[0] if await cursor.fetchone() else None
+
+
+async def add_diary_entry(user_id, pet_id, text, entry_type="Заметка"):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return False
+        cursor = await db.execute(
+            "INSERT INTO diary_entries (family_id, pet_id, user_id, entry_type, text) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, entry_type, text.strip())
+        )
+        await db.execute(
+            "INSERT INTO activity_logs (family_id, pet_id, user_id, action, details) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, "Добавлена запись в дневник", text.strip()[:300])
+        )
+        await db.commit()
+        return cursor.lastrowid
+
+
+async def get_diary_entries(user_id, pet_id, limit=20):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return []
+        cursor = await db.execute("""
+            SELECT d.entry_type, d.text, d.created_at, d.user_id
+            FROM diary_entries d
+            WHERE d.family_id = ? AND d.pet_id = ?
+            ORDER BY d.id DESC LIMIT ?
+        """, (family_id, pet_id, limit))
+        return await cursor.fetchall()
+
+
+async def add_weight_record(user_id, pet_id, weight, recorded_on=None):
+    recorded_on = recorded_on or local_today().isoformat()
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return False
+        await db.execute(
+            "INSERT INTO weight_history (family_id, pet_id, user_id, weight, recorded_on) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, weight, recorded_on)
+        )
+        await db.execute(
+            "UPDATE pets SET weight = ? WHERE id = ? AND family_id = ?",
+            (weight, pet_id, family_id)
+        )
+        await db.execute(
+            "INSERT INTO activity_logs (family_id, pet_id, user_id, action, details) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, "Записан вес", f"{weight} кг · {recorded_on}")
+        )
+        await db.commit()
+        return True
+
+
+async def get_weight_history(user_id, pet_id, limit=20):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return []
+        cursor = await db.execute("""
+            SELECT weight, recorded_on, user_id FROM weight_history
+            WHERE family_id = ? AND pet_id = ?
+            ORDER BY recorded_on DESC, id DESC LIMIT ?
+        """, (family_id, pet_id, limit))
+        return await cursor.fetchall()
+
+
+async def add_reminder(user_id, pet_id, title, remind_on, notes=None):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return False
+        cursor = await db.execute(
+            "INSERT INTO reminders (family_id, pet_id, user_id, title, remind_on, notes) VALUES (?, ?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, title.strip(), remind_on, notes)
+        )
+        await db.execute(
+            "INSERT INTO activity_logs (family_id, pet_id, user_id, action, details) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, "Добавлено напоминание", f"{title.strip()} · {remind_on}")
+        )
+        await db.commit()
+        return cursor.lastrowid
+
+
+async def get_reminders(user_id, include_completed=False):
+    family_id = await get_or_create_family(user_id)
+    async with aiosqlite.connect(DB_NAME) as db:
+        query = """
+            SELECT r.id, p.name, r.title, r.remind_on, r.notes, r.completed
+            FROM reminders r JOIN pets p ON p.id = r.pet_id
+            WHERE r.family_id = ?
+        """
+        if not include_completed:
+            query += " AND r.completed = 0"
+        query += " ORDER BY r.remind_on, r.id LIMIT 50"
+        cursor = await db.execute(query, (family_id,))
+        return await cursor.fetchall()
+
+
+async def complete_reminder(user_id, reminder_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await get_family_id(user_id)
+        if family_id is None:
+            return False
+        cursor = await db.execute(
+            "UPDATE reminders SET completed = 1 WHERE id = ? AND family_id = ? AND completed = 0",
+            (reminder_id, family_id)
+        )
+        await db.commit()
+        return cursor.rowcount == 1
+
+
+async def add_care_log(user_id, pet_id, care_type, notes=None):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return False
+        await db.execute(
+            "INSERT INTO care_logs (family_id, pet_id, user_id, care_type, notes) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, care_type, notes)
+        )
+        await db.execute(
+            "INSERT INTO activity_logs (family_id, pet_id, user_id, action, details) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, care_type, notes or "Отметка ухода")
+        )
+        await db.commit()
+        return True
+
+
+async def assign_task(user_id, pet_id, assigned_user_id, title, due_on=None):
+    async with aiosqlite.connect(DB_NAME) as db:
+        family_id = await _family_pet(db, user_id, pet_id)
+        if family_id is None:
+            return False
+        cursor = await db.execute(
+            "SELECT 1 FROM family_members WHERE family_id = ? AND user_id = ?",
+            (family_id, assigned_user_id)
+        )
+        if not await cursor.fetchone():
+            return False
+        await db.execute(
+            "INSERT INTO task_assignments (family_id, pet_id, assigned_user_id, assigned_by, title, due_on) VALUES (?, ?, ?, ?, ?, ?)",
+            (family_id, pet_id, assigned_user_id, user_id, title.strip(), due_on)
+        )
+        await db.execute(
+            "INSERT INTO activity_logs (family_id, pet_id, user_id, action, details) VALUES (?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, "Назначена задача", f"{title.strip()} · участник {assigned_user_id}")
+        )
+        await db.commit()
+        return True
+
+
+async def get_activity_log(user_id, limit=30):
+    family_id = await get_or_create_family(user_id)
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            SELECT user_id, action, details, created_at
+            FROM activity_logs WHERE family_id = ?
+            ORDER BY id DESC LIMIT ?
+        """, (family_id, limit))
+        return await cursor.fetchall()
