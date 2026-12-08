@@ -97,6 +97,16 @@ async def init_db():
             )
         """)
 
+        # Успешная доставка напоминаний каждому участнику отдельно.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS reminder_deliveries (
+                reminder_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (reminder_id, user_id)
+            )
+        """)
+
         cursor = await db.execute("PRAGMA table_info(reminders)")
         reminder_columns = [row[1] for row in await cursor.fetchall()]
         if "notified_at" not in reminder_columns:
@@ -1399,21 +1409,46 @@ async def get_due_reminders(now_iso):
         return await cursor.fetchall()
 
 
-async def get_family_chats(family_id):
+async def get_pending_reminder_chats(reminder_id, family_id):
+    """Получает только участников, которым это напоминание ещё не доставлено."""
     async with aiosqlite.connect(DB_NAME) as db:
         cursor = await db.execute("""
             SELECT u.user_id, u.chat_id
-            FROM family_members m JOIN bot_users u ON u.user_id = m.user_id
-            WHERE m.family_id = ? AND u.is_active = 1
-        """, (family_id,))
+            FROM family_members m
+            JOIN bot_users u ON u.user_id = m.user_id AND u.is_active = 1
+            LEFT JOIN reminder_deliveries rd
+                ON rd.reminder_id = ? AND rd.user_id = m.user_id
+            WHERE m.family_id = ? AND rd.user_id IS NULL
+        """, (reminder_id, family_id))
         return await cursor.fetchall()
 
 
-async def mark_reminder_notified(reminder_id):
+async def mark_reminder_recipient_sent(reminder_id, user_id):
+    """Фиксирует успешную доставку конкретному участнику."""
     async with aiosqlite.connect(DB_NAME) as db:
         await db.execute("""
-            UPDATE reminders SET notified_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND notified_at IS NULL
+            INSERT OR IGNORE INTO reminder_deliveries (reminder_id, user_id)
+            VALUES (?, ?)
+        """, (reminder_id, user_id))
+        await db.commit()
+
+
+async def mark_reminder_notified(reminder_id):
+    """Закрывает рассылку только после успешной доставки всем активным участникам."""
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("""
+            UPDATE reminders
+            SET notified_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+              AND notified_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM family_members m
+                  JOIN bot_users u ON u.user_id = m.user_id AND u.is_active = 1
+                  LEFT JOIN reminder_deliveries rd
+                    ON rd.reminder_id = reminders.id AND rd.user_id = m.user_id
+                  WHERE m.family_id = reminders.family_id AND rd.user_id IS NULL
+              )
         """, (reminder_id,))
         await db.commit()
 
