@@ -1,6 +1,13 @@
 import aiosqlite
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+LOCAL_TZ = ZoneInfo("Asia/Yekaterinburg")
+
+
+def local_today():
+    return datetime.now(LOCAL_TZ).date()
 
 DB_NAME = "laporia.db"
 
@@ -102,6 +109,26 @@ async def init_db():
             )
         """)
 
+        # Пользователи, которым разрешена ежедневная рассылка.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS bot_users (
+                user_id INTEGER PRIMARY KEY,
+                chat_id INTEGER NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # Защита от повторной ежедневной отправки.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS daily_deliveries (
+                user_id INTEGER NOT NULL,
+                delivery_date TEXT NOT NULL,
+                sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(user_id, delivery_date)
+            )
+        """)
+
         # Новая система благотворительных заданий.
         await db.execute("""
             CREATE TABLE IF NOT EXISTS weekly_charity_tasks (
@@ -126,6 +153,59 @@ async def init_db():
             ON daily_tasks(pet_id, task_date)
         """)
 
+        await db.commit()
+
+
+# =========================================================
+# РЕГИСТРАЦИЯ ПОЛЬЗОВАТЕЛЕЙ И ЕЖЕДНЕВНАЯ РАССЫЛКА
+# =========================================================
+
+async def register_user(user_id, chat_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("""
+            INSERT INTO bot_users (user_id, chat_id, is_active)
+            VALUES (?, ?, 1)
+            ON CONFLICT(user_id) DO UPDATE SET
+                chat_id = excluded.chat_id,
+                is_active = 1
+        """, (user_id, chat_id))
+        await db.commit()
+
+
+async def get_active_users():
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            SELECT user_id, chat_id
+            FROM bot_users
+            WHERE is_active = 1
+        """)
+        return await cursor.fetchall()
+
+
+async def was_daily_delivery_sent(user_id, delivery_date):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            SELECT 1 FROM daily_deliveries
+            WHERE user_id = ? AND delivery_date = ?
+        """, (user_id, delivery_date))
+        return await cursor.fetchone() is not None
+
+
+async def mark_daily_delivery_sent(user_id, delivery_date):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute("""
+            INSERT OR IGNORE INTO daily_deliveries (user_id, delivery_date)
+            VALUES (?, ?)
+        """, (user_id, delivery_date))
+        await db.commit()
+        return cursor.rowcount == 1
+
+
+async def deactivate_user(user_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("""
+            UPDATE bot_users SET is_active = 0 WHERE user_id = ?
+        """, (user_id,))
         await db.commit()
 
 
@@ -307,29 +387,27 @@ RARE_TASKS = {
 
 
 async def ensure_daily_tasks(user_id, pets):
-    today = date.today().isoformat()
+    today = local_today().isoformat()
 
     async with aiosqlite.connect(DB_NAME) as db:
-
         for pet in pets:
             pet_id, name, animal_type = pet[0], pet[1], pet[2]
 
-            # Только задания соответствующего вида животного.
             if animal_type not in TASKS:
                 continue
 
+            # Если задания на сегодня уже созданы, не меняем их.
+            cursor = await db.execute("""
+                SELECT COUNT(*) FROM daily_tasks
+                WHERE user_id = ? AND pet_id = ? AND task_date = ?
+            """, (user_id, pet_id, today))
+            existing_count = (await cursor.fetchone())[0]
+            if existing_count > 0:
+                continue
+
             pool = TASKS[animal_type]
-
-            easy = [
-                task for task in pool
-                if task[4] == "Лёгкое"
-            ]
-
-            normal = [
-                task for task in pool
-                if task[4] == "Обычное"
-            ]
-
+            easy = [task for task in pool if task[4] == "Лёгкое"]
+            normal = [task for task in pool if task[4] == "Обычное"]
             challenging = [
                 task for task in pool
                 if task[4] in ("Среднее", "Сложное")
@@ -338,16 +416,13 @@ async def ensure_daily_tasks(user_id, pets):
             if not easy or not normal or not challenging:
                 continue
 
-            # Три задания для каждого питомца.
             selected = [
                 random.choice(easy),
                 random.choice(normal),
                 random.choice(challenging)
             ]
 
-            # Редкое задание заменяет третье.
             rare_pool = RARE_TASKS.get(animal_type, [])
-
             if rare_pool and random.random() < 0.15:
                 selected[2] = random.choice(rare_pool)
 
@@ -365,7 +440,6 @@ async def ensure_daily_tasks(user_id, pets):
 
         await db.commit()
 
-
 async def get_daily_tasks(user_id):
     async with aiosqlite.connect(DB_NAME) as db:
         cursor = await db.execute("""
@@ -376,7 +450,7 @@ async def get_daily_tasks(user_id):
             JOIN pets p ON p.id = t.pet_id
             WHERE t.user_id = ? AND t.task_date = ?
             ORDER BY p.id DESC, t.id
-        """, (user_id, date.today().isoformat()))
+        """, (user_id, local_today().isoformat()))
 
         return await cursor.fetchall()
 
@@ -392,7 +466,7 @@ async def complete_task(user_id, task_id):
         """, (
             task_id,
             user_id,
-            date.today().isoformat()
+            local_today().isoformat()
         ))
 
         task = await cursor.fetchone()
@@ -522,7 +596,7 @@ async def get_streak(user_id):
     if not dates:
         return 0
 
-    current = date.today()
+    current = local_today()
 
     if current not in dates:
         current -= timedelta(days=1)
@@ -619,7 +693,7 @@ async def get_achievements(user_id):
 # =========================================================
 
 async def get_weekly_challenge(user_id):
-    today = date.today()
+    today = local_today()
 
     week_start = (
         today - timedelta(days=today.weekday())
@@ -728,7 +802,7 @@ CHARITY_TASKS = [
 
 
 def get_current_week_start():
-    today = date.today()
+    today = local_today()
     return (
         today - timedelta(days=today.weekday())
     ).isoformat()
