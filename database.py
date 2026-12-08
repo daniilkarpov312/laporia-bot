@@ -5,8 +5,13 @@ from datetime import date, timedelta
 DB_NAME = "laporia.db"
 
 
+# =========================================================
+# ИНИЦИАЛИЗАЦИЯ БАЗЫ ДАННЫХ
+# =========================================================
+
 async def init_db():
     async with aiosqlite.connect(DB_NAME) as db:
+
         await db.execute("""
             CREATE TABLE IF NOT EXISTS pets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,7 +65,6 @@ async def init_db():
             )
         """)
 
-        # Миграция: добавляем сложность и редкость заданий.
         cursor = await db.execute("PRAGMA table_info(daily_tasks)")
         task_columns = [row[1] for row in await cursor.fetchall()]
 
@@ -88,11 +92,26 @@ async def init_db():
             )
         """)
 
+        # Старая еженедельная награда за 10 ежедневных заданий.
         await db.execute("""
             CREATE TABLE IF NOT EXISTS weekly_rewards (
                 user_id INTEGER NOT NULL,
                 week_start TEXT NOT NULL,
                 claimed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(user_id, week_start)
+            )
+        """)
+
+        # Новая система благотворительных заданий.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS weekly_charity_tasks (
+                user_id INTEGER NOT NULL,
+                week_start TEXT NOT NULL,
+                task_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                completed INTEGER NOT NULL DEFAULT 0,
+                claimed_at TIMESTAMP,
                 PRIMARY KEY(user_id, week_start)
             )
         """)
@@ -109,6 +128,10 @@ async def init_db():
 
         await db.commit()
 
+
+# =========================================================
+# ПИТОМЦЫ
+# =========================================================
 
 async def add_pet(
     user_id,
@@ -168,7 +191,11 @@ async def get_pet(user_id, pet_id):
         return await cursor.fetchone()
 
 
-# Формат задания:
+# =========================================================
+# ЕЖЕДНЕВНЫЕ ЗАДАНИЯ
+# =========================================================
+
+# Формат:
 # key, title, description, xp, difficulty, rarity
 
 TASKS = {
@@ -260,25 +287,6 @@ TASKS = {
 }
 
 
-COMMON_TASKS = [
-    (
-        "photo", "Сделать памятное фото",
-        "Сохраните сегодняшний момент в истории питомца.",
-        5, "Лёгкое", "Обычное"
-    ),
-    (
-        "bond", "Провести время вместе",
-        "Выделите несколько минут на спокойное общение.",
-        15, "Обычное", "Обычное"
-    ),
-    (
-        "weigh_note", "Обновить заметки о питомце",
-        "Запишите наблюдение о привычках или активности.",
-        10, "Лёгкое", "Обычное"
-    ),
-]
-
-
 RARE_TASKS = {
     "Кошка": [
         (
@@ -287,6 +295,7 @@ RARE_TASKS = {
             80, "Особое", "Редкое"
         ),
     ],
+
     "Собака": [
         (
             "dog_rare_quest", "Большой поисковый квест",
@@ -301,41 +310,46 @@ async def ensure_daily_tasks(user_id, pets):
     today = date.today().isoformat()
 
     async with aiosqlite.connect(DB_NAME) as db:
+
         for pet in pets:
             pet_id, name, animal_type = pet[0], pet[1], pet[2]
 
-            pool = TASKS.get(animal_type, TASKS["Кошка"])
+            # Только задания соответствующего вида животного.
+            if animal_type not in TASKS:
+                continue
 
-            easy = [task for task in pool if task[4] == "Лёгкое"]
-            normal = [task for task in pool if task[4] == "Обычное"]
-            medium = [task for task in pool if task[4] == "Среднее"]
-            hard = [task for task in pool if task[4] == "Сложное"]
+            pool = TASKS[animal_type]
 
-            selected = []
+            easy = [
+                task for task in pool
+                if task[4] == "Лёгкое"
+            ]
 
-            # Первое задание: лёгкое.
-            if easy:
-                selected.append(random.choice(easy))
+            normal = [
+                task for task in pool
+                if task[4] == "Обычное"
+            ]
 
-            # Второе задание: обычное.
-            if normal:
-                selected.append(random.choice(normal))
+            challenging = [
+                task for task in pool
+                if task[4] in ("Среднее", "Сложное")
+            ]
 
-            # Третье задание: среднее или сложное.
-            challenging = medium + hard
+            if not easy or not normal or not challenging:
+                continue
 
-            if challenging:
-                selected.append(random.choice(challenging))
+            # Три задания для каждого питомца.
+            selected = [
+                random.choice(easy),
+                random.choice(normal),
+                random.choice(challenging)
+            ]
 
-            # Редкое задание появляется с вероятностью 15%.
+            # Редкое задание заменяет третье.
             rare_pool = RARE_TASKS.get(animal_type, [])
 
             if rare_pool and random.random() < 0.15:
-                selected[-1] = random.choice(rare_pool)
-
-            # Добавляем общие задания, если в наборе меньше трёх.
-            while len(selected) < 3:
-                selected.append(random.choice(COMMON_TASKS))
+                selected[2] = random.choice(rare_pool)
 
             for key, title, description, xp, difficulty, rarity in selected:
                 await db.execute("""
@@ -375,7 +389,11 @@ async def complete_task(user_id, task_id):
             SELECT id, pet_id, xp, completed
             FROM daily_tasks
             WHERE id = ? AND user_id = ? AND task_date = ?
-        """, (task_id, user_id, date.today().isoformat()))
+        """, (
+            task_id,
+            user_id,
+            date.today().isoformat()
+        ))
 
         task = await cursor.fetchone()
 
@@ -430,8 +448,13 @@ async def complete_task(user_id, task_id):
         }
 
 
+# =========================================================
+# XP И УРОВНИ
+# =========================================================
+
 async def get_progress(user_id, pet_id=None):
     async with aiosqlite.connect(DB_NAME) as db:
+
         if pet_id is None:
             cursor = await db.execute("""
                 SELECT xp FROM owner_progress
@@ -455,6 +478,7 @@ def level_for_xp(xp):
 
 async def get_stats(user_id, pet_id=None):
     async with aiosqlite.connect(DB_NAME) as db:
+
         if pet_id is None:
             cursor = await db.execute("""
                 SELECT COUNT(*) FROM daily_tasks
@@ -475,6 +499,10 @@ async def get_stats(user_id, pet_id=None):
             "completed": completed
         }
 
+
+# =========================================================
+# СЕРИЯ ВЫПОЛНЕНИЯ ЗАДАНИЙ
+# =========================================================
 
 async def get_streak(user_id):
     async with aiosqlite.connect(DB_NAME) as db:
@@ -508,10 +536,15 @@ async def get_streak(user_id):
     return streak
 
 
+# =========================================================
+# ДОСТИЖЕНИЯ
+# =========================================================
+
 async def award_achievements(user_id, pet_id):
     earned = []
 
     async with aiosqlite.connect(DB_NAME) as db:
+
         cursor = await db.execute("""
             SELECT COUNT(*) FROM daily_tasks
             WHERE user_id = ? AND completed = 1
@@ -580,8 +613,14 @@ async def get_achievements(user_id):
         return await cursor.fetchall()
 
 
+# =========================================================
+# СТАРАЯ ЕЖЕНЕДЕЛЬНАЯ НАГРАДА
+# 10 ВЫПОЛНЕННЫХ ЕЖЕДНЕВНЫХ ЗАДАНИЙ = 50 XP
+# =========================================================
+
 async def get_weekly_challenge(user_id):
     today = date.today()
+
     week_start = (
         today - timedelta(days=today.weekday())
     ).isoformat()
@@ -591,6 +630,7 @@ async def get_weekly_challenge(user_id):
     ).isoformat()
 
     async with aiosqlite.connect(DB_NAME) as db:
+
         cursor = await db.execute("""
             SELECT COUNT(*) FROM daily_tasks
             WHERE user_id = ?
@@ -651,3 +691,167 @@ async def claim_weekly_reward(user_id):
 
         await db.rollback()
         return False
+
+
+# =========================================================
+# ЕЖЕНЕДЕЛЬНАЯ БЛАГОТВОРИТЕЛЬНОСТЬ
+# =========================================================
+
+CHARITY_TASKS = [
+    (
+        "feed_stray",
+        "Покормить бездомное животное",
+        "Если встретите бездомное животное, помогите ему подходящим кормом. "
+        "Не подходите к незнакомому животному, если это небезопасно."
+    ),
+    (
+        "shelter_food",
+        "Помочь местному приюту",
+        "Передайте корм или необходимые вещи в местный приют для животных."
+    ),
+    (
+        "help_volunteers",
+        "Поддержать волонтёров",
+        "Узнайте, какая помощь нужна местным волонтёрам, и по возможности помогите."
+    ),
+    (
+        "water_strays",
+        "Позаботиться о воде",
+        "В безопасном и разрешённом месте оставьте чистую воду для животных."
+    ),
+    (
+        "share_shelter",
+        "Рассказать о приюте",
+        "Поделитесь проверенной информацией о приюте или животном, которому ищут дом."
+    ),
+]
+
+
+def get_current_week_start():
+    today = date.today()
+    return (
+        today - timedelta(days=today.weekday())
+    ).isoformat()
+
+
+async def get_weekly_charity_task(user_id):
+    """
+    Возвращает одно благотворительное задание на аккаунт.
+    Задание сохраняется на всю текущую неделю.
+    """
+
+    week_start = get_current_week_start()
+
+    async with aiosqlite.connect(DB_NAME) as db:
+
+        cursor = await db.execute("""
+            SELECT task_key, title, description, completed, claimed_at
+            FROM weekly_charity_tasks
+            WHERE user_id = ? AND week_start = ?
+        """, (user_id, week_start))
+
+        task = await cursor.fetchone()
+
+        if task is None:
+            selected = random.choice(CHARITY_TASKS)
+
+            await db.execute("""
+                INSERT OR IGNORE INTO weekly_charity_tasks (
+                    user_id, week_start, task_key,
+                    title, description
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                user_id,
+                week_start,
+                selected[0],
+                selected[1],
+                selected[2]
+            ))
+
+            await db.commit()
+
+            cursor = await db.execute("""
+                SELECT task_key, title, description, completed, claimed_at
+                FROM weekly_charity_tasks
+                WHERE user_id = ? AND week_start = ?
+            """, (user_id, week_start))
+
+            task = await cursor.fetchone()
+
+        return {
+            "task_key": task[0],
+            "title": task[1],
+            "description": task[2],
+            "completed": bool(task[3]),
+            "claimed": task[4] is not None,
+            "week_start": week_start,
+            "xp": 50
+        }
+
+
+async def complete_weekly_charity_task(user_id):
+    """
+    Выполняет благотворительное задание.
+    Начисляет 50 XP и выдаёт достижение один раз за неделю.
+    """
+
+    week_start = get_current_week_start()
+
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("BEGIN IMMEDIATE")
+
+        cursor = await db.execute("""
+            SELECT completed, claimed_at
+            FROM weekly_charity_tasks
+            WHERE user_id = ? AND week_start = ?
+        """, (user_id, week_start))
+
+        task = await cursor.fetchone()
+
+        if task is None:
+            await db.rollback()
+            return {"status": "missing"}
+
+        if task[1] is not None:
+            await db.rollback()
+            return {"status": "claimed"}
+
+        if task[0]:
+            await db.rollback()
+            return {"status": "claimed"}
+
+        await db.execute("""
+            UPDATE weekly_charity_tasks
+            SET completed = 1,
+                claimed_at = CURRENT_TIMESTAMP
+            WHERE user_id = ? AND week_start = ?
+        """, (user_id, week_start))
+
+        await db.execute("""
+            INSERT OR IGNORE INTO owner_progress (user_id, xp)
+            VALUES (?, 0)
+        """, (user_id,))
+
+        await db.execute("""
+            UPDATE owner_progress
+            SET xp = xp + 50
+            WHERE user_id = ?
+        """, (user_id,))
+
+        cursor = await db.execute("""
+            INSERT OR IGNORE INTO achievements (
+                user_id, pet_id, achievement_key, title
+            )
+            VALUES (?, 0, 'kind_heart', 'Доброе сердце')
+        """, (user_id,))
+
+        achievement_earned = cursor.rowcount == 1
+
+        await db.commit()
+
+        return {
+            "status": "ok",
+            "xp": 50,
+            "achievement_earned": achievement_earned
+        }
