@@ -1062,11 +1062,15 @@ async def family_menu(message: Message, state: FSMContext):
         "",
         "Участники:"
     ]
+    member_buttons = []
     for user_id, role, joined_at in info["members"]:
         label = "Владелец" if role == "owner" else "Участник"
         lines.append(f"• {label} · ID {user_id}")
+        if info["owner_id"] == message.from_user.id and role != "owner":
+            member_buttons.append([InlineKeyboardButton(text=f"Убрать участника · {user_id}", callback_data=f"family_remove_{user_id}")])
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")],
+        *member_buttons,
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ])
     await message.answer("\\n".join(lines), reply_markup=keyboard)
@@ -1129,7 +1133,7 @@ async def diary_menu(message: Message, state: FSMContext):
     await message.answer("📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
-@dp.callback_query(F.data.startswith("diary_"))
+@dp.callback_query(F.data.regexp(r"^diary_\\d+$"))
 async def diary_select(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.split("_")[1])
     rows = await database.get_diary_entries(callback.from_user.id, pet_id)
@@ -1176,7 +1180,7 @@ async def weight_menu(message: Message):
     await message.answer("⚖️ Выбери питомца:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
-@dp.callback_query(F.data.startswith("weight_"))
+@dp.callback_query(F.data.regexp(r"^weight_\\d+$"))
 async def weight_select(callback: CallbackQuery):
     pet_id = int(callback.data.split("_")[1])
     rows = await database.get_weight_history(callback.from_user.id, pet_id)
