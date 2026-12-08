@@ -246,6 +246,23 @@ async def add_pet(
         return pet_id
 
 
+async def update_pet_field(user_id, pet_id, field, value):
+    allowed_fields = {
+        "name", "birth_date", "approximate_age",
+        "gender", "breed", "weight"
+    }
+    if field not in allowed_fields:
+        return False
+
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute(
+            f"UPDATE pets SET {field} = ? WHERE user_id = ? AND id = ?",
+            (value, user_id, pet_id)
+        )
+        await db.commit()
+        return cursor.rowcount == 1
+
+
 async def get_pets(user_id):
     async with aiosqlite.connect(DB_NAME) as db:
         cursor = await db.execute("""
