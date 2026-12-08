@@ -2,6 +2,7 @@
 import asyncio
 import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
@@ -26,6 +27,10 @@ if not TOKEN:
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
+
+LOCAL_TZ = ZoneInfo("Asia/Yekaterinburg")
+DAILY_SEND_HOUR = 9
+DAILY_SEND_MINUTE = 0
 
 
 # =========================================================
@@ -75,6 +80,7 @@ class AddPet(StatesGroup):
 @dp.message(Command("start"))
 async def start(message: Message, state: FSMContext):
     await state.clear()
+    await database.register_user(message.from_user.id, message.chat.id)
 
     await message.answer(
         "Привет! 🐾\n\n"
@@ -881,12 +887,95 @@ async def other_sections(message: Message):
 
 
 # =========================================================
+# АВТОМАТИЧЕСКАЯ ЕЖЕДНЕВНАЯ ОТПРАВКА В 09:00 ЕКБ
+# =========================================================
+
+async def send_daily_tasks_to_user(user_id: int, chat_id: int, today: str):
+    pets = await database.get_pets(user_id)
+    if not pets:
+        return
+
+    await database.ensure_daily_tasks(user_id, pets)
+    tasks = await database.get_daily_tasks(user_id)
+    if not tasks:
+        return
+
+    text = "🌞 ДОБРОЕ УТРО! Твои задания на сегодня\n"
+    text += "Выполняй их в удобное время и получай XP.\n\n"
+    buttons = []
+    current_pet_id = None
+
+    for task in tasks:
+        (
+            task_id, pet_id, pet_name, title, description,
+            xp, completed, difficulty, rarity
+        ) = task
+
+        if pet_id != current_pet_id:
+            current_pet_id = pet_id
+            text += f"\n🐾 {pet_name}\n"
+
+        rarity_text = " ✨ Редкое задание" if rarity == "Редкое" else ""
+        status = "✅ Уже выполнено" if completed else "⏳ Ждёт выполнения"
+        text += (
+            f"\n{title}{rarity_text}\n"
+            f"{description}\n"
+            f"Сложность: {difficulty} · Награда: {xp} XP\n"
+            f"{status}\n"
+        )
+
+        if not completed:
+            buttons.append([
+                InlineKeyboardButton(
+                    text=f"✅ Выполнить: {title[:35]}",
+                    callback_data=f"task_done_{task_id}"
+                )
+            ])
+
+    text += "\nОткрыть все задания можно также через меню «Ежедневные задания»."
+    keyboard = InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None
+
+    await bot.send_message(chat_id, text, reply_markup=keyboard)
+    await database.mark_daily_delivery_sent(user_id, today)
+
+
+async def daily_task_scheduler():
+    while True:
+        now = datetime.now(LOCAL_TZ)
+        today = now.date().isoformat()
+
+        if (now.hour, now.minute) >= (DAILY_SEND_HOUR, DAILY_SEND_MINUTE):
+            users = await database.get_active_users()
+
+            for user_id, chat_id in users:
+                if await database.was_daily_delivery_sent(user_id, today):
+                    continue
+
+                try:
+                    await send_daily_tasks_to_user(user_id, chat_id, today)
+                except Exception as error:
+                    # Не останавливаем рассылку остальным пользователям.
+                    print(f"Не удалось отправить задания пользователю {user_id}: {error}")
+
+        await asyncio.sleep(30)
+
+
+# =========================================================
 # ЗАПУСК
 # =========================================================
 
 async def main():
     await database.init_db()
-    await dp.start_polling(bot)
+
+    scheduler_task = asyncio.create_task(daily_task_scheduler())
+    try:
+        await dp.start_polling(bot)
+    finally:
+        scheduler_task.cancel()
+        try:
+            await scheduler_task
+        except asyncio.CancelledError:
+            pass
 
 
 if __name__ == "__main__":
