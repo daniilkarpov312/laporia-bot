@@ -95,6 +95,13 @@ class ReminderFlow(StatesGroup):
     date = State()
 
 
+class AssignmentFlow(StatesGroup):
+    pet_id = State()
+    assigned_user_id = State()
+    title = State()
+    due_on = State()
+
+
 # =========================================================
 # СТАРТ
 # =========================================================
@@ -1318,11 +1325,81 @@ async def care_log_save(callback: CallbackQuery):
         await callback.message.answer(f"✅ Отмечено: {care_type}. Семья увидит эту запись в общей ленте.")
 
 
+@dp.callback_query(F.data == "assignment_create")
+async def assignment_create_start(callback: CallbackQuery, state: FSMContext):
+    pets = await database.get_pets(callback.from_user.id)
+    if not pets:
+        await callback.answer("Сначала добавь питомца.", show_alert=True)
+        return
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"assignpet_{p[0]}")] for p in pets]
+    await state.clear()
+    await callback.message.answer("Для какого питомца назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("assignpet_"))
+async def assignment_choose_pet(callback: CallbackQuery, state: FSMContext):
+    pet_id = int(callback.data.rsplit("_", 1)[1])
+    pets = await database.get_pets(callback.from_user.id)
+    if not any(p[0] == pet_id for p in pets):
+        await callback.answer("Питомец не найден.", show_alert=True)
+        return
+    info = await database.get_family_info(callback.from_user.id)
+    members = [(uid, role) for uid, role, joined in info["members"] if uid != callback.from_user.id]
+    if not members:
+        await callback.answer("Сначала пригласи участника в семью.", show_alert=True)
+        return
+    await state.update_data(pet_id=pet_id)
+    buttons = [[InlineKeyboardButton(text=f"Участник · {uid}", callback_data=f"assignmember_{uid}")] for uid, role in members]
+    await callback.message.answer("Кому назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("assignmember_"))
+async def assignment_choose_member(callback: CallbackQuery, state: FSMContext):
+    assigned_id = int(callback.data.rsplit("_", 1)[1])
+    info = await database.get_family_info(callback.from_user.id)
+    if not any(uid == assigned_id for uid, role, joined in info["members"]):
+        await callback.answer("Участник больше не состоит в семье.", show_alert=True)
+        return
+    await state.update_data(assigned_user_id=assigned_id)
+    await state.set_state(AssignmentFlow.title)
+    await callback.message.answer("Напиши, что нужно сделать (до 100 символов).")
+    await callback.answer()
+
+
+@dp.message(AssignmentFlow.title)
+async def assignment_enter_title(message: Message, state: FSMContext):
+    title = (message.text or "").strip()
+    if not title or len(title) > 100:
+        await message.answer("Название поручения должно быть до 100 символов.")
+        return
+    await state.update_data(title=title)
+    await state.set_state(AssignmentFlow.due_on)
+    await message.answer("Укажи срок ДД.ММ.ГГГГ или отправь «-», если срока нет.")
+
+
+@dp.message(AssignmentFlow.due_on)
+async def assignment_save(message: Message, state: FSMContext):
+    raw = (message.text or "").strip()
+    due_on = None
+    if raw != "-":
+        try:
+            due_on = datetime.strptime(raw, "%d.%m.%Y").date().isoformat()
+        except ValueError:
+            await message.answer("Введи дату в формате ДД.ММ.ГГГГ или «-».")
+            return
+    data = await state.get_data()
+    ok = await database.assign_task(message.from_user.id, data["pet_id"], data["assigned_user_id"], data["title"], due_on)
+    await state.clear()
+    await message.answer("✅ Поручение назначено." if ok else "Не удалось назначить поручение.", reply_markup=main_menu)
+
+
 @dp.callback_query(F.data == "assignments")
 async def assignments_menu(callback: CallbackQuery):
     rows = await database.get_family_assignments(callback.from_user.id)
     lines = ["📋 Семейные поручения", ""]
-    buttons = []
+    buttons = [[InlineKeyboardButton(text="➕ Назначить поручение", callback_data="assignment_create")]]
     for assignment_id, pet_name, title, assigned_to, assigned_by, due_on, completed in rows:
         lines.append(f"• {pet_name}: {title}\n  Кому: ID {assigned_to}" + (f" · до {due_on}" if due_on else ""))
         buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_done_{assignment_id}")])
