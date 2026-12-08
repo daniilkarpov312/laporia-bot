@@ -73,6 +73,10 @@ class AddPet(StatesGroup):
     weight = State()
 
 
+class EditPet(StatesGroup):
+    value = State()
+
+
 # =========================================================
 # СТАРТ
 # =========================================================
@@ -128,6 +132,12 @@ async def pets_menu(message: Message, state: FSMContext):
                 InlineKeyboardButton(
                     text="📋 Мои карточки",
                     callback_data="list_pets"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏠 Главное меню",
+                    callback_data="back_main"
                 )
             ]
         ]
@@ -427,7 +437,11 @@ async def list_pets(callback: CallbackQuery):
 
     if not pets:
         await callback.message.answer(
-            "Пока питомцев нет. Добавь первого через раздел «Мои питомцы»."
+            "Пока питомцев нет. Добавь первого через раздел «Мои питомцы».",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="➕ Добавить питомца", callback_data="add_pet")],
+                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            ])
         )
         await callback.answer()
         return
@@ -511,10 +525,178 @@ async def show_pet(callback: CallbackQuery):
         f"Вес: {str(weight) + ' кг' if weight else 'Не указан'}\n\n"
         f"⭐ Опыт: {xp} XP\n"
         f"🏅 Уровень: {level}\n"
-        f"До следующего уровня: {100 - xp % 100} XP"
+        f"До следующего уровня: {100 - xp % 100} XP",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✏️ Редактировать карточку", callback_data=f"edit_pet_{pet_id}")],
+            [InlineKeyboardButton(text="⬅️ К списку питомцев", callback_data="list_pets")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        ])
     )
 
     await callback.answer()
+
+
+# =========================================================
+# РЕДАКТИРОВАНИЕ КАРТОЧКИ ПИТОМЦА
+# =========================================================
+
+@dp.callback_query(F.data == "back_main")
+async def back_main(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await callback.message.answer("🏠 Главное меню", reply_markup=main_menu)
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("edit_pet_"))
+async def edit_pet_menu(callback: CallbackQuery, state: FSMContext):
+    try:
+        pet_id = int(callback.data.replace("edit_pet_", ""))
+    except ValueError:
+        await callback.answer("Не удалось определить питомца.", show_alert=True)
+        return
+
+    pet = await database.get_pet(callback.from_user.id, pet_id)
+    if not pet:
+        await callback.answer("Питомец не найден.", show_alert=True)
+        return
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Кличка", callback_data=f"editfield_{pet_id}_name")],
+        [InlineKeyboardButton(text="Возраст / дата рождения", callback_data=f"editfield_{pet_id}_age")],
+        [InlineKeyboardButton(text="Пол", callback_data=f"editfield_{pet_id}_gender")],
+        [InlineKeyboardButton(text="Порода", callback_data=f"editfield_{pet_id}_breed")],
+        [InlineKeyboardButton(text="Вес", callback_data=f"editfield_{pet_id}_weight")],
+        [InlineKeyboardButton(text="⬅️ К карточке", callback_data=f"pet_{pet_id}")],
+        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+    ])
+    await callback.message.answer(
+        f"✏️ Что изменить в карточке «{pet[1]}»?\n\n"
+        "Выбери одно поле. Остальные данные и прогресс питомца сохранятся.",
+        reply_markup=keyboard
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("editfield_"))
+async def edit_pet_field_start(callback: CallbackQuery, state: FSMContext):
+    try:
+        _, pet_id, field = callback.data.split("_", 2)
+        pet_id = int(pet_id)
+    except (ValueError, TypeError):
+        await callback.answer("Некорректный запрос.", show_alert=True)
+        return
+
+    pet = await database.get_pet(callback.from_user.id, pet_id)
+    if not pet:
+        await callback.answer("Питомец не найден.", show_alert=True)
+        return
+
+    prompts = {
+        "name": "Введи новую кличку (до 40 символов).",
+        "age": "Введи возраст (например, «2 месяца») или дату рождения в формате ДД.ММ.ГГГГ. Чтобы очистить возраст, отправь «Не указан».",
+        "gender": "Укажи пол: «Мальчик», «Девочка» или «Не указан».",
+        "breed": "Введи породу или отправь «Не указана».",
+        "weight": "Введи вес в килограммах (например, 4.2) или «Не указан»."
+    }
+    if field not in prompts:
+        await callback.answer("Это поле нельзя изменить.", show_alert=True)
+        return
+
+    await state.clear()
+    await state.update_data(edit_pet_id=pet_id, edit_field=field)
+    await state.set_state(EditPet.value)
+    await callback.message.answer(
+        prompts[field] + "\n\nДля выхода нажми «❌ Отмена».",
+        reply_markup=cancel_menu
+    )
+    await callback.answer()
+
+
+@dp.message(EditPet.value)
+async def edit_pet_field_save(message: Message, state: FSMContext):
+    value = (message.text or "").strip()
+    data = await state.get_data()
+    pet_id = data.get("edit_pet_id")
+    field = data.get("edit_field")
+
+    if not value:
+        await message.answer("Сообщение пустое. Введи значение или нажми «❌ Отмена».")
+        return
+
+    db_field = field
+    if field == "age":
+        if value.lower() in ("не указан", "не указана", "нет"):
+            updates = [
+                ("birth_date", None),
+                ("approximate_age", None)
+            ]
+        else:
+            try:
+                parsed = datetime.strptime(value, "%d.%m.%Y")
+                if parsed.date() > datetime.now(LOCAL_TZ).date():
+                    await message.answer("Дата рождения не может быть в будущем.")
+                    return
+                updates = [
+                    ("birth_date", parsed.strftime("%Y-%m-%d")),
+                    ("approximate_age", None)
+                ]
+            except ValueError:
+                if len(value) > 50:
+                    await message.answer("Слишком длинное значение. Укажи возраст короче.")
+                    return
+                updates = [
+                    ("birth_date", None),
+                    ("approximate_age", value)
+                ]
+    elif field == "name":
+        if len(value) > 40:
+            await message.answer("Кличка должна быть не длиннее 40 символов.")
+            return
+        updates = [("name", value)]
+    elif field == "gender":
+        normalized = {
+            "мальчик": "Мальчик",
+            "девочка": "Девочка",
+            "не указан": None
+        }
+        if value.lower() not in normalized:
+            await message.answer("Введи «Мальчик», «Девочка» или «Не указан».")
+            return
+        updates = [("gender", normalized[value.lower()])]
+    elif field == "breed":
+        if value.lower() in ("не указана", "не указан", "нет"):
+            value = None
+        elif len(value) > 60:
+            await message.answer("Порода должна быть не длиннее 60 символов.")
+            return
+        updates = [("breed", value)]
+    elif field == "weight":
+        if value.lower() in ("не указан", "не указана", "нет"):
+            value = None
+        else:
+            try:
+                value = float(value.replace(",", "."))
+                if not 0 < value <= 200:
+                    await message.answer("Вес должен быть больше 0 и не больше 200 кг.")
+                    return
+            except ValueError:
+                await message.answer("Введи вес числом, например 4.2, или «Не указан».")
+                return
+        updates = [("weight", value)]
+    else:
+        await message.answer("Не удалось определить поле для изменения.")
+        return
+
+    for field_name, field_value in updates:
+        await database.update_pet_field(
+            message.from_user.id, pet_id, field_name, field_value
+        )
+
+    await state.clear()
+    await message.answer(
+        "✅ Карточка обновлена! Остальные данные, задания и достижения сохранены.",
+        reply_markup=main_menu
+    )
 
 
 # =========================================================
