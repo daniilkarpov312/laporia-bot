@@ -1,4 +1,3 @@
-
 import asyncio
 import os
 from datetime import datetime
@@ -28,7 +27,10 @@ bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
 
-# Главное меню
+# =========================================================
+# ГЛАВНОЕ МЕНЮ
+# =========================================================
+
 main_menu = ReplyKeyboardMarkup(
     keyboard=[
         [KeyboardButton(text="🐾 Мои питомцы")],
@@ -43,7 +45,6 @@ main_menu = ReplyKeyboardMarkup(
 )
 
 
-# Клавиатура для отмены
 cancel_menu = ReplyKeyboardMarkup(
     keyboard=[
         [KeyboardButton(text="❌ Отмена")]
@@ -52,7 +53,10 @@ cancel_menu = ReplyKeyboardMarkup(
 )
 
 
-# Состояния добавления питомца
+# =========================================================
+# СОСТОЯНИЯ ДОБАВЛЕНИЯ ПИТОМЦА
+# =========================================================
+
 class AddPet(StatesGroup):
     animal_type = State()
     name = State()
@@ -64,7 +68,10 @@ class AddPet(StatesGroup):
     weight = State()
 
 
-# Запуск бота
+# =========================================================
+# СТАРТ
+# =========================================================
+
 @dp.message(Command("start"))
 async def start(message: Message, state: FSMContext):
     await state.clear()
@@ -80,7 +87,10 @@ async def start(message: Message, state: FSMContext):
     )
 
 
-# Отмена заполнения анкеты
+# =========================================================
+# ОТМЕНА
+# =========================================================
+
 @dp.message(F.text == "❌ Отмена")
 async def cancel_add(message: Message, state: FSMContext):
     await state.clear()
@@ -91,7 +101,11 @@ async def cancel_add(message: Message, state: FSMContext):
     )
 
 
-# Раздел Мои питомцы
+# =========================================================
+# МОИ ПИТОМЦЫ
+# =========================================================
+
+@dp.message(Command("pets"))
 @dp.message(F.text == "🐾 Мои питомцы")
 async def pets_menu(message: Message, state: FSMContext):
     await state.clear()
@@ -121,7 +135,10 @@ async def pets_menu(message: Message, state: FSMContext):
     )
 
 
-# Начало добавления питомца
+# =========================================================
+# ДОБАВЛЕНИЕ ПИТОМЦА
+# =========================================================
+
 @dp.callback_query(F.data == "add_pet")
 async def add_pet_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -143,10 +160,10 @@ async def add_pet_start(callback: CallbackQuery, state: FSMContext):
         "Кого будем добавлять?",
         reply_markup=keyboard
     )
+
     await callback.answer()
 
 
-# Выбор вида животного
 @dp.message(AddPet.animal_type)
 async def choose_animal(message: Message, state: FSMContext):
     if message.text == "🐱 Кошка":
@@ -167,7 +184,6 @@ async def choose_animal(message: Message, state: FSMContext):
     )
 
 
-# Ввод клички
 @dp.message(AddPet.name)
 async def enter_name(message: Message, state: FSMContext):
     name = (message.text or "").strip()
@@ -196,7 +212,6 @@ async def enter_name(message: Message, state: FSMContext):
     )
 
 
-# Выбор способа указания возраста
 @dp.message(AddPet.age_type)
 async def choose_age_type(message: Message, state: FSMContext):
     if message.text == "📅 Точная дата рождения":
@@ -226,13 +241,14 @@ async def choose_age_type(message: Message, state: FSMContext):
         await message.answer("Выбери один из вариантов кнопкой.")
 
 
-# Точная дата рождения
 @dp.message(AddPet.birth_date)
 async def enter_birth_date(message: Message, state: FSMContext):
     try:
-        date = datetime.strptime(message.text.strip(), "%d.%m.%Y")
+        birth_date = datetime.strptime(
+            message.text.strip(), "%d.%m.%Y"
+        )
 
-        if date.date() > datetime.now().date():
+        if birth_date.date() > datetime.now().date():
             await message.answer("Дата рождения не может быть в будущем.")
             return
 
@@ -244,14 +260,13 @@ async def enter_birth_date(message: Message, state: FSMContext):
         return
 
     await state.update_data(
-        birth_date=date.strftime("%Y-%m-%d"),
+        birth_date=birth_date.strftime("%Y-%m-%d"),
         approximate_age=None
     )
 
     await ask_gender(message, state)
 
 
-# Примерный возраст
 @dp.message(AddPet.approximate_age)
 async def enter_approximate_age(message: Message, state: FSMContext):
     age = (message.text or "").strip()
@@ -270,7 +285,6 @@ async def enter_approximate_age(message: Message, state: FSMContext):
     await ask_gender(message, state)
 
 
-# Выбор пола
 async def ask_gender(message: Message, state: FSMContext):
     await state.set_state(AddPet.gender)
 
@@ -321,7 +335,6 @@ async def enter_gender(message: Message, state: FSMContext):
     )
 
 
-# Ввод породы
 @dp.message(AddPet.breed)
 async def enter_breed(message: Message, state: FSMContext):
     breed = (message.text or "").strip()
@@ -329,7 +342,9 @@ async def enter_breed(message: Message, state: FSMContext):
     if breed == "⏭ Пропустить":
         breed = None
     elif not breed or len(breed) > 60:
-        await message.answer("Укажи породу до 60 символов или пропусти.")
+        await message.answer(
+            "Укажи породу до 60 символов или пропусти."
+        )
         return
 
     await state.update_data(breed=breed)
@@ -343,7 +358,6 @@ async def enter_breed(message: Message, state: FSMContext):
     )
 
 
-# Ввод веса
 @dp.message(AddPet.weight)
 async def enter_weight(message: Message, state: FSMContext):
     text = (message.text or "").strip()
@@ -395,7 +409,10 @@ async def enter_weight(message: Message, state: FSMContext):
     )
 
 
-# Список питомцев
+# =========================================================
+# СПИСОК И КАРТОЧКИ ПИТОМЦЕВ
+# =========================================================
+
 @dp.callback_query(F.data == "list_pets")
 async def list_pets(callback: CallbackQuery):
     pets = await database.get_pets(callback.from_user.id)
@@ -425,16 +442,19 @@ async def list_pets(callback: CallbackQuery):
         "📋 Твои питомцы.\n\nВыбери карточку:",
         reply_markup=keyboard
     )
+
     await callback.answer()
 
 
-# Карточка отдельного питомца
 @dp.callback_query(F.data.startswith("pet_"))
 async def show_pet(callback: CallbackQuery):
     try:
         pet_id = int(callback.data.split("_")[1])
     except (ValueError, IndexError):
-        await callback.answer("Некорректная карточка.", show_alert=True)
+        await callback.answer(
+            "Некорректная карточка.",
+            show_alert=True
+        )
         return
 
     pet = await database.get_pet(callback.from_user.id, pet_id)
@@ -466,6 +486,13 @@ async def show_pet(callback: CallbackQuery):
     else:
         age = "Не указан"
 
+    xp = await database.get_progress(
+        callback.from_user.id,
+        pet_id
+    )
+
+    level = database.level_for_xp(xp)
+
     await callback.message.answer(
         f"🐾 Карточка питомца\n\n"
         f"Кличка: {name}\n"
@@ -473,45 +500,388 @@ async def show_pet(callback: CallbackQuery):
         f"Возраст: {age}\n"
         f"Пол: {gender or 'Не указан'}\n"
         f"Порода: {breed or 'Не указана'}\n"
-        f"Вес: {str(weight) + ' кг' if weight else 'Не указан'}"
+        f"Вес: {str(weight) + ' кг' if weight else 'Не указан'}\n\n"
+        f"⭐ Опыт: {xp} XP\n"
+        f"🏅 Уровень: {level}\n"
+        f"До следующего уровня: {100 - xp % 100} XP"
     )
 
     await callback.answer()
 
 
-# Помощь
+# =========================================================
+# ЕЖЕДНЕВНЫЕ ЗАДАНИЯ
+# =========================================================
+
+async def show_tasks(message: Message, user_id: int):
+    pets = await database.get_pets(user_id)
+
+    if not pets:
+        await message.answer(
+            "🐾 Сначала добавь питомца.\n\n"
+            "Задания будут подбираться отдельно для каждой кошки или собаки.",
+            reply_markup=main_menu
+        )
+        return
+
+    await database.ensure_daily_tasks(user_id, pets)
+
+    tasks = await database.get_daily_tasks(user_id)
+
+    if not tasks:
+        await message.answer(
+            "Сегодня задания пока не удалось сформировать. "
+            "Попробуй немного позже."
+        )
+        return
+
+    text = "📅 ЕЖЕДНЕВНЫЕ ЗАДАНИЯ\n\n"
+    buttons = []
+
+    current_pet_id = None
+
+    for task in tasks:
+        (
+            task_id,
+            pet_id,
+            pet_name,
+            title,
+            description,
+            xp,
+            completed,
+            difficulty,
+            rarity
+        ) = task
+
+        if pet_id != current_pet_id:
+            current_pet_id = pet_id
+            text += f"\n🐾 **{pet_name}**\n"
+
+        status = "✅ Выполнено" if completed else "⏳ Не выполнено"
+
+        rarity_text = " ✨ Редкое" if rarity == "Редкое" else ""
+
+        text += (
+            f"\n{title}{rarity_text}\n"
+            f"{description}\n"
+            f"Сложность: {difficulty}\n"
+            f"Награда: {xp} XP\n"
+            f"{status}\n"
+        )
+
+        if not completed:
+            buttons.append([
+                InlineKeyboardButton(
+                    text=f"✅ Выполнить: {title[:35]}",
+                    callback_data=f"task_done_{task_id}"
+                )
+            ])
+
+    # Старая еженедельная награда за 10 ежедневных заданий.
+    challenge = await database.get_weekly_challenge(user_id)
+
+    text += (
+        "\n\n🏆 НЕДЕЛЬНЫЙ ЧЕЛЛЕНДЖ\n"
+        f"Выполнено заданий: {challenge['progress']} из "
+        f"{challenge['target']}\n"
+        "Награда: 50 XP\n"
+    )
+
+    if challenge["claimed"]:
+        text += "Статус: награда уже получена ✅\n"
+    elif challenge["progress"] >= challenge["target"]:
+        text += "Статус: награда готова к получению 🎉\n"
+        buttons.append([
+            InlineKeyboardButton(
+                text="🏆 Получить недельные 50 XP",
+                callback_data="claim_weekly"
+            )
+        ])
+
+    # Благотворительное задание на весь аккаунт.
+    charity = await database.get_weekly_charity_task(user_id)
+
+    text += (
+        "\n\n💚 ДОБРОЕ ДЕЛО НЕДЕЛИ\n"
+        f"{charity['title']}\n"
+        f"{charity['description']}\n"
+        "Награда: 50 XP\n"
+    )
+
+    if charity["claimed"]:
+        text += "Статус: выполнено, награда получена ✅\n"
+    else:
+        text += "Статус: ждёт выполнения\n"
+        buttons.append([
+            InlineKeyboardButton(
+                text="💚 Выполнить доброе дело",
+                callback_data="complete_charity"
+            )
+        ])
+
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=buttons
+    ) if buttons else None
+
+    await message.answer(
+        text,
+        reply_markup=keyboard
+    )
+
+
+@dp.message(Command("tasks"))
+@dp.message(F.text == "📅 Ежедневные задания")
+async def tasks_menu(message: Message, state: FSMContext):
+    await state.clear()
+    await show_tasks(message, message.from_user.id)
+
+
+@dp.callback_query(F.data.startswith("task_done_"))
+async def task_done(callback: CallbackQuery):
+    try:
+        task_id = int(callback.data.replace("task_done_", ""))
+    except ValueError:
+        await callback.answer(
+            "Не удалось определить задание.",
+            show_alert=True
+        )
+        return
+
+    result = await database.complete_task(
+        callback.from_user.id,
+        task_id
+    )
+
+    if result["status"] == "missing":
+        await callback.answer(
+            "Задание не найдено или уже неактуально.",
+            show_alert=True
+        )
+        return
+
+    if result["status"] == "done":
+        await callback.answer(
+            "Это задание уже выполнено.",
+            show_alert=True
+        )
+        return
+
+    earned = await database.award_achievements(
+        callback.from_user.id,
+        result["pet_id"]
+    )
+
+    await callback.answer(
+        f"+{result['xp']} XP! 🎉",
+        show_alert=True
+    )
+
+    response = f"🎉 Задание выполнено!\n\n⭐ Получено: {result['xp']} XP"
+
+    if earned:
+        response += "\n\n🏅 Новые достижения:\n"
+        response += "\n".join(f"• {item}" for item in earned)
+
+    await callback.message.answer(response)
+
+    await show_tasks(
+        callback.message,
+        callback.from_user.id
+    )
+
+
+# =========================================================
+# ПОЛУЧЕНИЕ СТАРОЙ НЕДЕЛЬНОЙ НАГРАДЫ
+# =========================================================
+
+@dp.callback_query(F.data == "claim_weekly")
+async def claim_weekly(callback: CallbackQuery):
+    claimed = await database.claim_weekly_reward(
+        callback.from_user.id
+    )
+
+    if claimed:
+        await callback.answer(
+            "Получено +50 XP! 🎉",
+            show_alert=True
+        )
+    else:
+        await callback.answer(
+            "Награда пока недоступна или уже получена.",
+            show_alert=True
+        )
+
+    owner_stats = await database.get_stats(
+        callback.from_user.id
+    )
+
+    await callback.message.answer(
+        "🏆 Твой прогресс обновлён!\n\n"
+        f"Уровень: {owner_stats['level']}\n"
+        f"Опыт: {owner_stats['xp']} XP"
+    )
+
+    await show_tasks(
+        callback.message,
+        callback.from_user.id
+    )
+
+
+# =========================================================
+# БЛАГОТВОРИТЕЛЬНОСТЬ
+# =========================================================
+
+@dp.callback_query(F.data == "complete_charity")
+async def complete_charity(callback: CallbackQuery):
+    result = await database.complete_weekly_charity_task(
+        callback.from_user.id
+    )
+
+    if result["status"] == "missing":
+        await callback.answer(
+            "Сначала открой задания, чтобы получить задание недели.",
+            show_alert=True
+        )
+        return
+
+    if result["status"] == "claimed":
+        await callback.answer(
+            "Награда за это доброе дело уже получена.",
+            show_alert=True
+        )
+        return
+
+    response = (
+        "💚 Спасибо за доброе дело!\n\n"
+        "Ты сделал мир немного лучше.\n\n"
+        f"⭐ Получено: +{result['xp']} XP"
+    )
+
+    if result["achievement_earned"]:
+        response += "\n\n🏅 Новое достижение: «Доброе сердце»!"
+
+    await callback.answer(
+        "Доброе дело засчитано! ❤️",
+        show_alert=True
+    )
+
+    await callback.message.answer(response)
+
+    await show_tasks(
+        callback.message,
+        callback.from_user.id
+    )
+
+
+# =========================================================
+# ДОСТИЖЕНИЯ
+# =========================================================
+
+async def show_achievements(message: Message, user_id: int):
+    achievements = await database.get_achievements(user_id)
+
+    stats = await database.get_stats(user_id)
+    streak = await database.get_streak(user_id)
+
+    text = (
+        "🏆 МОИ ДОСТИЖЕНИЯ\n\n"
+        f"⭐ Опыт аккаунта: {stats['xp']} XP\n"
+        f"🏅 Уровень: {stats['level']}\n"
+        f"✅ Выполнено заданий: {stats['completed']}\n"
+        f"🔥 Серия: {streak} дн.\n\n"
+    )
+
+    if not achievements:
+        text += (
+            "Пока достижений нет.\n"
+            "Выполняй задания, чтобы получить первые награды!"
+        )
+    else:
+        text += "Полученные достижения:\n\n"
+
+        for title, pet_name, earned_at in achievements:
+            if pet_name:
+                text += f"🐾 {pet_name}: "
+            else:
+                text += "🌟 "
+
+            text += f"{title}\n"
+
+    await message.answer(text)
+
+
+@dp.message(Command("achievements"))
+@dp.message(F.text == "🏆 Достижения")
+async def achievements_menu(message: Message, state: FSMContext):
+    await state.clear()
+    await show_achievements(message, message.from_user.id)
+
+
+# =========================================================
+# ДНЕВНИК, ВЕС И КАЛЕНДАРЬ — ПОКА В РАЗРАБОТКЕ
+# =========================================================
+
+@dp.message(F.text == "📖 Дневник")
+async def diary_menu(message: Message):
+    await message.answer(
+        "📖 Дневник питомца\n\n"
+        "Этот раздел появится в следующем обновлении.",
+        reply_markup=main_menu
+    )
+
+
+@dp.message(F.text == "⚖️ История веса")
+async def weight_menu(message: Message):
+    await message.answer(
+        "⚖️ История веса\n\n"
+        "Этот раздел появится в следующем обновлении.",
+        reply_markup=main_menu
+    )
+
+
+@dp.message(F.text == "🗓 Календарь и напоминания")
+async def calendar_menu(message: Message):
+    await message.answer(
+        "🗓 Календарь и напоминания\n\n"
+        "Этот раздел появится в следующем обновлении.",
+        reply_markup=main_menu
+    )
+
+
+# =========================================================
+# ПОМОЩЬ
+# =========================================================
+
 @dp.message(Command("help"))
 @dp.message(F.text == "ℹ️ Помощь")
 async def help_message(message: Message):
     await message.answer(
         "🐾 «Лапория» — помощник для владельцев кошек и собак.\n\n"
-        "Используй главное меню для перехода по разделам."
+        "Доступные разделы:\n"
+        "🐾 Мои питомцы — карточки животных.\n"
+        "📅 Ежедневные задания — задания для каждого питомца.\n"
+        "💚 Доброе дело недели — благотворительные задания.\n"
+        "🏆 Достижения — твои награды и прогресс.\n\n"
+        "Выбирай нужный раздел в главном меню."
     )
 
 
-# Остальные разделы пока в разработке
+# =========================================================
+# ОБРАБОТЧИК НЕИЗВЕСТНЫХ СООБЩЕНИЙ
+# =========================================================
+
 @dp.message()
 async def other_sections(message: Message):
-    sections = {
-        "📅 Ежедневные задания": "Ежедневные задания появятся в следующем обновлении.",
-        "📖 Дневник": "Дневник питомца появится в следующем обновлении.",
-        "⚖️ История веса": "История веса появится в следующем обновлении.",
-        "🗓 Календарь и напоминания": "Календарь появится в следующем обновлении.",
-        "🏆 Достижения": "Система достижений появится в следующем обновлении."
-    }
-
-    response = sections.get(message.text)
-
-    if response:
-        await message.answer(response, reply_markup=main_menu)
-    else:
-        await message.answer(
-            "Выбери нужный раздел с помощью кнопок меню.",
-            reply_markup=main_menu
-        )
+    await message.answer(
+        "Выбери нужный раздел с помощью кнопок меню.",
+        reply_markup=main_menu
+    )
 
 
-# Запуск
+# =========================================================
+# ЗАПУСК
+# =========================================================
+
 async def main():
     await database.init_db()
     await dp.start_polling(bot)
