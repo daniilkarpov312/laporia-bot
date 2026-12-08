@@ -1250,7 +1250,7 @@ async def calendar_menu(message: Message):
         lines.append("Активных напоминаний пока нет.")
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, notes, done in rows]
     buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
-               [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]
+    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
     await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
