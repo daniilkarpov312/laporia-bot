@@ -34,11 +34,6 @@ async def init_db():
             )
         """)
 
-        cursor = await db.execute("PRAGMA table_info(reminders)")
-        reminder_columns = [row[1] for row in await cursor.fetchall()]
-        if "notified_at" not in reminder_columns:
-            await db.execute("ALTER TABLE reminders ADD COLUMN notified_at TIMESTAMP")
-
         cursor = await db.execute("PRAGMA table_info(pets)")
         columns = [row[1] for row in await cursor.fetchall()]
 
@@ -101,6 +96,11 @@ async def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+        cursor = await db.execute("PRAGMA table_info(reminders)")
+        reminder_columns = [row[1] for row in await cursor.fetchall()]
+        if "notified_at" not in reminder_columns:
+            await db.execute("ALTER TABLE reminders ADD COLUMN notified_at TIMESTAMP")
         await db.execute("""
             CREATE TABLE IF NOT EXISTS care_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
