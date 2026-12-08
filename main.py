@@ -37,6 +37,20 @@ DAILY_SEND_MINUTE = 0
 # ГЛАВНОЕ МЕНЮ
 # =========================================================
 
+async def get_member_display_name(user_id: int) -> str:
+    """Возвращает имя Telegram-пользователя; ID остаётся запасным вариантом."""
+    try:
+        chat = await bot.get_chat(user_id)
+        full_name = " ".join(part for part in [chat.first_name, chat.last_name] if part)
+        if full_name:
+            return full_name
+        if chat.username:
+            return "@" + chat.username
+    except Exception as error:
+        print(f"Не удалось получить имя пользователя {user_id}: {error}")
+    return f"Участник {user_id}"
+
+
 main_menu = ReplyKeyboardMarkup(
     keyboard=[
         [KeyboardButton(text="🐾 Мои питомцы")],
@@ -1350,7 +1364,10 @@ async def assignment_choose_pet(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Сначала пригласи участника в семью.", show_alert=True)
         return
     await state.update_data(pet_id=pet_id)
-    buttons = [[InlineKeyboardButton(text=f"Участник · {uid}", callback_data=f"assignmember_{uid}")] for uid, role in members]
+    buttons = []
+    for uid, role in members:
+        display_name = await get_member_display_name(uid)
+        buttons.append([InlineKeyboardButton(text=display_name[:60], callback_data=f"assignmember_{uid}")])
     await callback.message.answer("Кому назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1401,7 +1418,8 @@ async def assignments_menu(callback: CallbackQuery):
     lines = ["📋 Семейные поручения", ""]
     buttons = [[InlineKeyboardButton(text="➕ Назначить поручение", callback_data="assignment_create")]]
     for assignment_id, pet_name, title, assigned_to, assigned_by, due_on, completed in rows:
-        lines.append(f"• {pet_name}: {title}\n  Кому: ID {assigned_to}" + (f" · до {due_on}" if due_on else ""))
+        display_name = await get_member_display_name(assigned_to)
+        lines.append(f"• {pet_name}: {title}\\n  Ответственный: {display_name}" + (f" · до {due_on}" if due_on else ""))
         buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_done_{assignment_id}")])
     if not rows:
         lines.append("Пока нет активных поручений. Назначение новых поручений можно добавить из следующего этапа.")
@@ -1529,18 +1547,18 @@ async def send_due_reminders():
     now_iso = datetime.now(LOCAL_TZ).date().isoformat()
     due = await database.get_due_reminders(now_iso)
     for reminder_id, family_id, pet_name, title, remind_on, notes in due:
-        chats = await database.get_family_chats(family_id)
-        delivered = False
-        for user_id, chat_id in chats:
+        pending_chats = await database.get_pending_reminder_chats(reminder_id, family_id)
+        for user_id, chat_id in pending_chats:
             try:
-                await bot.send_message(chat_id, f"🔔 Напоминание для {pet_name}: {title}\nДата: {remind_on}" + (f"\n{notes}" if notes else ""))
-                delivered = True
+                await bot.send_message(
+                    chat_id,
+                    f"🔔 Напоминание для {pet_name}: {title}\\nДата: {remind_on}"
+                    + (f"\\n{notes}" if notes else "")
+                )
+                await database.mark_reminder_recipient_sent(reminder_id, user_id)
             except Exception as error:
                 print(f"Не удалось отправить напоминание пользователю {user_id}: {error}")
-        if chats:
-            # Отправляем одно уведомление на напоминание: не дублируем его
-            # участникам, которым сообщение уже доставилось, при частичном сбое.
-            await database.mark_reminder_notified(reminder_id)
+        await database.mark_reminder_notified(reminder_id)
 
 
 async def daily_task_scheduler():
