@@ -817,7 +817,7 @@ async def show_tasks(message: Message, user_id: int):
             buttons.append([
                 InlineKeyboardButton(
                     text=f"✅ Выполнить: {title[:35]}",
-                    callback_data=f"task_done_{task_id}"
+                    callback_data=f"task_confirm_{task_id}"
                 )
             ])
 
@@ -885,6 +885,26 @@ async def tasks_menu(message: Message, state: FSMContext):
     await show_tasks(message, message.from_user.id)
 
 
+@dp.callback_query(F.data.startswith("task_confirm_"))
+async def task_confirm(callback: CallbackQuery):
+    task_id = int(callback.data.rsplit("_", 1)[1])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Да, выполнить", callback_data=f"task_done_{task_id}")],
+        [InlineKeyboardButton(text="↩️ Отмена", callback_data="task_cancel")]
+    ])
+    await callback.message.edit_text(
+        "Подтвердить выполнение задания? Прогресс и XP обновятся только после подтверждения.",
+        reply_markup=keyboard
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "task_cancel")
+async def task_cancel(callback: CallbackQuery):
+    await callback.message.edit_text("Выполнение отменено. Прогресс не изменён.")
+    await callback.answer("Отменено")
+
+
 @dp.callback_query(F.data.startswith("task_done_"))
 async def task_done(callback: CallbackQuery):
     try:
@@ -934,8 +954,7 @@ async def task_done(callback: CallbackQuery):
         response += "\n\n🏅 Новые достижения:\n"
         response += "\n".join(f"• {item}" for item in earned)
 
-    await callback.message.answer(response)
-
+    await callback.message.edit_text(response)
     await show_tasks(
         callback.message,
         callback.from_user.id
@@ -1050,13 +1069,26 @@ async def show_achievements(message: Message, user_id: int):
     else:
         text += "Полученные достижения:\n\n"
 
-        for title, pet_name, earned_at in achievements:
-            if pet_name:
-                text += f"🐾 {pet_name}: "
-            else:
-                text += "🌟 "
+    earned_titles = set()
+    for title, pet_name, earned_at in achievements:
+        earned_titles.add(title)
+        if pet_name:
+            text += f"🐾 {pet_name}: "
+        else:
+            text += "🌟 "
+        text += f"{title}\n"
 
-            text += f"{title}\n"
+    definitions = [
+        ("Первый шаг", 1, "Всего выполнено заданий"),
+        ("Заботливый хозяин", 10, "Всего выполнено заданий"),
+        ("Настоящий энтузиаст", 50, "Всего выполнено заданий"),
+    ]
+    text += "\n🔒 ЕЩЁ МОЖНО ОТКРЫТЬ\n"
+    for title, target, label in definitions:
+        if title in earned_titles:
+            continue
+        progress = min(stats["completed"], target)
+        text += f"• {title} — {label}: {progress}/{target}\n"
 
     await message.answer(
         text,
@@ -1259,7 +1291,7 @@ async def calendar_menu(message: Message):
     ]
     if not rows:
         lines.append("Активных напоминаний пока нет.")
-    buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, notes, done in rows]
+    buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
     buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
     buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
     await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -1453,11 +1485,32 @@ async def assignments_menu(callback: CallbackQuery):
     for assignment_id, pet_name, title, assigned_to, assigned_by, due_on, completed in rows:
         display_name = await get_member_display_name(assigned_to)
         lines.append(f"• {pet_name}: {title}\\n  Ответственный: {display_name}" + (f" · до {due_on}" if due_on else ""))
-        buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_done_{assignment_id}")])
+        if not completed:
+            buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_confirm_{assignment_id}")])
     if not rows:
         lines.append("Пока нет активных поручений. Назначение новых поручений можно добавить из следующего этапа.")
     await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None)
     await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("assignment_confirm_"))
+async def assignment_confirm(callback: CallbackQuery):
+    assignment_id = int(callback.data.rsplit("_", 1)[1])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Да, выполнить", callback_data=f"assignment_done_{assignment_id}")],
+        [InlineKeyboardButton(text="↩️ Отмена", callback_data="assignment_cancel")]
+    ])
+    await callback.message.edit_text(
+        "Подтвердить выполнение поручения? Запись появится в семейной ленте.",
+        reply_markup=keyboard
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "assignment_cancel")
+async def assignment_cancel(callback: CallbackQuery):
+    await callback.message.edit_text("Выполнение поручения отменено. Изменений нет.")
+    await callback.answer("Отменено")
 
 
 @dp.callback_query(F.data.startswith("assignment_done_"))
@@ -1466,7 +1519,7 @@ async def assignment_done(callback: CallbackQuery):
     ok = await database.complete_family_assignment(callback.from_user.id, assignment_id)
     await callback.answer("Поручение выполнено." if ok else "Не удалось выполнить.", show_alert=not ok)
     if ok:
-        await callback.message.answer("✅ Поручение отмечено выполненным. Запись появится в ленте семьи.")
+        await callback.message.edit_text("✅ Поручение отмечено выполненным. Запись появится в ленте семьи.")
 
 
 @dp.callback_query(F.data.startswith("reminder_done_"))
