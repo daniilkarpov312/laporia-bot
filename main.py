@@ -81,21 +81,18 @@ async def get_member_display_name(user_id: int) -> str:
     return f"Участник {user_id}"
 
 
-main_menu = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="🐾 Мои питомцы")],
-        [KeyboardButton(text="📅 Ежедневные задания")],
-        [KeyboardButton(text="📖 Дневник")],
-        [KeyboardButton(text="⚖️ История веса")],
-        [KeyboardButton(text="🗓 Календарь и напоминания")],
-        [KeyboardButton(text="🏆 Достижения")],
-        [KeyboardButton(text="👨‍👩‍👧‍👦 Моя семья")],
-        [KeyboardButton(text="📰 Лента семьи")],
-        [KeyboardButton(text="🍽 Уход и поручения")],
-        [KeyboardButton(text="ℹ️ Помощь")]
-    ],
-    resize_keyboard=True
-)
+main_menu = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="menu_pets"),
+     InlineKeyboardButton(text="📅 Мой день", callback_data="menu_tasks")],
+    [InlineKeyboardButton(text="📖 Дневник", callback_data="menu_diary"),
+     InlineKeyboardButton(text="⚖️ История веса", callback_data="menu_weight")],
+    [InlineKeyboardButton(text="🗓 Календарь", callback_data="menu_calendar"),
+     InlineKeyboardButton(text="🏆 Достижения", callback_data="menu_achievements")],
+    [InlineKeyboardButton(text="👨‍👩‍👧‍👦 Семья", callback_data="menu_family"),
+     InlineKeyboardButton(text="📰 Лента семьи", callback_data="menu_activity")],
+    [InlineKeyboardButton(text="🍽 Уход и поручения", callback_data="menu_care"),
+     InlineKeyboardButton(text="ℹ️ Помощь", callback_data="menu_help")]
+])
 
 cancel_menu = ReplyKeyboardMarkup(
     keyboard=[
@@ -643,6 +640,72 @@ async def show_pet(callback: CallbackQuery):
 # =========================================================
 # РЕДАКТИРОВАНИЕ КАРТОЧКИ ПИТОМЦА
 # =========================================================
+
+@dp.callback_query(F.data == "menu_pets")
+async def menu_pets(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await pets_menu(callback.message, state)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_tasks")
+async def menu_tasks(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await show_tasks(callback.message, callback.from_user.id)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_diary")
+async def menu_diary(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await diary_menu(callback.message, state)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_weight")
+async def menu_weight(callback: CallbackQuery):
+    await weight_menu(callback.message)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_calendar")
+async def menu_calendar(callback: CallbackQuery):
+    await calendar_menu(callback.message)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_achievements")
+async def menu_achievements(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await show_achievements(callback.message, callback.from_user.id)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_family")
+async def menu_family(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await family_menu(callback.message, state)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_activity")
+async def menu_activity(callback: CallbackQuery):
+    await family_activity(callback.message)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_care")
+async def menu_care(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await care_menu(callback.message, state)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "menu_help")
+async def menu_help(callback: CallbackQuery):
+    await help_message(callback.message)
+    await callback.answer()
+
 
 @dp.callback_query(F.data == "back_main")
 async def back_main(callback: CallbackQuery, state: FSMContext):
