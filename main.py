@@ -1777,7 +1777,7 @@ async def assignments_menu(callback: CallbackQuery):
     buttons = [[InlineKeyboardButton(text="➕ Назначить поручение", callback_data="assignment_create")]]
     for assignment_id, pet_name, title, assigned_to, assigned_by, due_on, completed in rows:
         display_name = await get_member_display_name(assigned_to)
-        lines.append(f"• {pet_name}: {title}\\n  Ответственный: {display_name}" + (f" · до {due_on}" if due_on else ""))
+        lines.append(f"• {pet_name}: {title}\n  Ответственный: {display_name}" + (f" · до {due_on}" if due_on else ""))
         if not completed:
             buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_confirm_{assignment_id}")])
     if not rows:
