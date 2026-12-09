@@ -81,7 +81,7 @@ async def edit_callback_screen(callback: CallbackQuery, text: str, reply_markup=
     if len(history) > 30:
         del history[:-30]
     if reply_markup is not None and not any(
-        button.callback_data in {"back_previous", "back_main"}
+        button.callback_data == "back_previous"
         for row in reply_markup.inline_keyboard for button in row
     ):
         rows = [list(row) for row in reply_markup.inline_keyboard]
