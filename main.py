@@ -225,8 +225,12 @@ async def start(message: Message, state: FSMContext):
         message.from_user.username
     )
     try:
-        temporary = await message.answer(" ", reply_markup=ReplyKeyboardRemove())
-        await temporary.delete()
+        # Не удаляем сразу сообщение с ReplyKeyboardRemove:
+        # Telegram-клиент должен успеть применить команду скрытия старой клавиатуры.
+        await message.answer(
+            " ",
+            reply_markup=ReplyKeyboardRemove()
+        )
     except Exception as error:
         print(f"Не удалось убрать старую клавиатуру: {error}")
 
@@ -258,7 +262,6 @@ async def cancel_add(message: Message, state: FSMContext):
 # =========================================================
 
 @dp.message(Command("pets"))
-@dp.message(F.text == "🐾 Мои питомцы")
 async def pets_menu(message: Message, state: FSMContext):
     await state.clear()
 
@@ -1124,7 +1127,6 @@ async def show_tasks(message: Message, user_id: int):
 
 
 @dp.message(Command("tasks"))
-@dp.message(F.text == "📅 Ежедневные задания")
 async def tasks_menu(message: Message, state: FSMContext):
     await state.clear()
     await show_tasks(message, message.from_user.id)
@@ -1363,7 +1365,6 @@ async def show_achievements(message: Message, user_id: int):
 
 
 @dp.message(Command("achievements"))
-@dp.message(F.text == "🏆 Достижения")
 async def achievements_menu(message: Message, state: FSMContext):
     await state.clear()
     await show_achievements(message, message.from_user.id)
@@ -1373,7 +1374,6 @@ async def achievements_menu(message: Message, state: FSMContext):
 # СЕМЕЙНЫЙ ДОСТУП
 # =========================================================
 
-@dp.message(F.text == "👨‍👩‍👧‍👦 Моя семья")
 @dp.message(Command("family"))
 async def family_menu(message: Message, state: FSMContext):
     await state.clear()
@@ -1534,7 +1534,6 @@ async def family_remove_member(callback: CallbackQuery):
 # ДНЕВНИК, ВЕС И КАЛЕНДАРЬ — ПОКА В РАЗРАБОТКЕ
 # =========================================================
 
-@dp.message(F.text == "📖 Дневник")
 async def diary_menu(message: Message, state: FSMContext):
     await state.clear()
     pets = await database.get_pets(message.from_user.id)
@@ -1597,7 +1596,6 @@ async def diary_save(message: Message, state: FSMContext):
     await render_screen(message, "✅ Запись добавлена." if ok else "Не удалось сохранить запись.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
-@dp.message(F.text == "⚖️ История веса")
 async def weight_menu(message: Message):
     pets = await database.get_pets(message.from_user.id)
     if not pets:
@@ -1661,7 +1659,6 @@ async def weight_save(message: Message, state: FSMContext):
     await render_screen(message, "✅ Вес записан." if ok else "Не удалось сохранить вес.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
-@dp.message(F.text == "🗓 Календарь и напоминания")
 async def calendar_menu(message: Message):
     rows = await database.get_reminders(message.from_user.id)
     lines = ["🗓 Напоминания семьи", ""]
@@ -1765,7 +1762,6 @@ async def calendar_back(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@dp.message(F.text == "🍽 Уход и поручения")
 async def care_menu(message: Message, state: FSMContext):
     await state.clear()
     pets = await database.get_pets(message.from_user.id)
@@ -1936,7 +1932,6 @@ async def reminder_done(callback: CallbackQuery):
         await edit_callback_screen(callback,"✅ Напоминание отмечено выполненным.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 К календарю", callback_data="calendar_back")]]))
 
 
-@dp.message(F.text == "📰 Лента семьи")
 async def family_activity(message: Message):
     rows = await database.get_activity_log(message.from_user.id)
     if not rows:
@@ -1954,7 +1949,6 @@ async def family_activity(message: Message):
 # =========================================================
 
 @dp.message(Command("help"))
-@dp.message(F.text == "ℹ️ Помощь")
 async def help_message(message: Message):
     await render_screen(
         message,
