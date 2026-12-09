@@ -28,6 +28,33 @@ if not TOKEN:
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
+# Последнее навигационное сообщение бота в каждом чате.
+# Если Telegram не позволяет его отредактировать, создаём новое и обновляем ID.
+NAV_MESSAGES = {}
+
+
+async def render_screen(message: Message, text: str, reply_markup=None):
+    chat_id = message.chat.id
+    message_id = NAV_MESSAGES.get(chat_id)
+    if message_id:
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=text,
+                reply_markup=reply_markup
+            )
+            return
+        except Exception:
+            pass
+    sent = await bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=reply_markup
+    )
+    NAV_MESSAGES[chat_id] = sent.message_id
+
+
 LOCAL_TZ = ZoneInfo("Asia/Yekaterinburg")
 DAILY_SEND_HOUR = 9
 DAILY_SEND_MINUTE = 0
@@ -133,7 +160,8 @@ async def start(message: Message, state: FSMContext):
         message.from_user.username
     )
 
-    await message.answer(
+    await render_screen(
+        message,
         "Привет! 🐾\n\n"
         "Добро пожаловать в «Лапорию»!\n\n"
         "Здесь ты сможешь вести профили своих питомцев, "
@@ -190,7 +218,8 @@ async def pets_menu(message: Message, state: FSMContext):
         ]
     )
 
-    await message.answer(
+    await render_screen(
+        message,
         "🐾 Мои питомцы\n\n"
         "Здесь можно добавлять животных и "
         "просматривать их личные карточки.",
@@ -599,7 +628,7 @@ async def show_pet(callback: CallbackQuery):
 @dp.callback_query(F.data == "back_main")
 async def back_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await callback.message.answer("🏠 Главное меню", reply_markup=main_menu)
+    await render_screen(callback.message, "🏠 Главное меню\n\nВыбери нужный раздел ❤️", reply_markup=main_menu)
     await callback.answer()
 
 
@@ -1136,7 +1165,7 @@ async def family_menu(message: Message, state: FSMContext):
         *member_buttons,
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ])
-    await message.answer("\n".join(lines), reply_markup=keyboard)
+    await render_screen(message, "\n".join(lines), reply_markup=keyboard)
 
 
 @dp.callback_query(F.data == "family_join")
@@ -1193,7 +1222,7 @@ async def diary_menu(message: Message, state: FSMContext):
         await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
-    await message.answer("📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await render_screen(message, "📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @dp.callback_query(F.data.regexp(r"^diary_\d+$"))
@@ -1295,7 +1324,7 @@ async def calendar_menu(message: Message):
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
     buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
     buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
-    await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await render_screen(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @dp.callback_query(F.data == "reminder_add")
@@ -1571,7 +1600,8 @@ async def help_message(message: Message):
 
 @dp.message()
 async def other_sections(message: Message):
-    await message.answer(
+    await render_screen(
+        message,
         "Выбери нужный раздел с помощью кнопок меню.",
         reply_markup=main_menu
     )
