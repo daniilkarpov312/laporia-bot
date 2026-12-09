@@ -288,8 +288,11 @@ class FamilyJoinAndPetDeletionTests(unittest.IsolatedAsyncioTestCase):
         deleted = await database.delete_pet_from_family(10, 99)
         self.assertEqual(deleted["status"], "ok")
         async with aiosqlite.connect(self.db_path) as db:
+            self.assertEqual(await (await db.execute(
+                "SELECT COUNT(*) FROM pets WHERE id = 99"
+            )).fetchone(), (0,))
             for table in (
-                "pets", "diary_entries", "weight_history", "reminders",
+                "diary_entries", "weight_history", "reminders",
                 "care_logs", "task_assignments", "activity_logs",
                 "daily_tasks", "pet_progress", "achievements"
             ):
