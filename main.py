@@ -49,8 +49,51 @@ dp.message.middleware(DeletePrivateUserMessagesMiddleware())
 NAV_MESSAGES = {}
 
 
+def normalize_navigation_keyboard(reply_markup):
+    """Приводит кнопки навигации к одному виду и не создаёт дубликаты."""
+    if reply_markup is None:
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🏠 В меню", callback_data="back_main")]
+        ])
+
+    if not isinstance(reply_markup, InlineKeyboardMarkup):
+        return reply_markup
+
+    rows = []
+    home_added = False
+    is_main_menu = bool(reply_markup.inline_keyboard) and all(
+        button.callback_data and button.callback_data.startswith("menu_")
+        for row in reply_markup.inline_keyboard
+        for button in row
+    )
+
+    for row in reply_markup.inline_keyboard:
+        new_row = []
+        for button in row:
+            if button.callback_data == "back_main":
+                if home_added:
+                    continue
+                new_row.append(InlineKeyboardButton(
+                    text="🏠 В меню",
+                    callback_data="back_main"
+                ))
+                home_added = True
+            else:
+                new_row.append(button)
+        if new_row:
+            rows.append(new_row)
+
+    if not is_main_menu and not home_added:
+        rows.append([
+            InlineKeyboardButton(text="🏠 В меню", callback_data="back_main")
+        ])
+
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 async def render_screen(message: Message, text: str, reply_markup=None):
     chat_id = message.chat.id
+    reply_markup = normalize_navigation_keyboard(reply_markup)
     message_id = NAV_MESSAGES.get(chat_id)
     if message_id:
         try:
@@ -70,37 +113,12 @@ async def render_screen(message: Message, text: str, reply_markup=None):
     )
     NAV_MESSAGES[chat_id] = sent.message_id
 
-# История экранов в рамках одного навигационного сообщения.
-NAV_HISTORY = {}
-
 
 async def edit_callback_screen(callback: CallbackQuery, text: str, reply_markup=None):
     chat_id = callback.message.chat.id
-    history = NAV_HISTORY.setdefault(chat_id, [])
-    history.append((callback.message.text or "", callback.message.reply_markup))
-    if len(history) > 30:
-        del history[:-30]
-    if reply_markup is not None and not any(
-        button.callback_data == "back_previous"
-        for row in reply_markup.inline_keyboard for button in row
-    ):
-        rows = [list(row) for row in reply_markup.inline_keyboard]
-        rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="back_previous")])
-        reply_markup = InlineKeyboardMarkup(inline_keyboard=rows)
+    reply_markup = normalize_navigation_keyboard(reply_markup)
     await callback.message.edit_text(text, reply_markup=reply_markup)
     NAV_MESSAGES[chat_id] = callback.message.message_id
-
-
-async def restore_previous_screen(callback: CallbackQuery):
-    chat_id = callback.message.chat.id
-    history = NAV_HISTORY.get(chat_id, [])
-    if not history:
-        await callback.answer("Предыдущего экрана нет.", show_alert=True)
-        return
-    previous_text, previous_markup = history.pop()
-    await callback.message.edit_text(previous_text, reply_markup=previous_markup)
-    NAV_MESSAGES[chat_id] = callback.message.message_id
-    await callback.answer()
 
 
 LOCAL_TZ = ZoneInfo("Asia/Yekaterinburg")
@@ -218,7 +236,6 @@ class AssignmentFlow(StatesGroup):
 @dp.message(Command("start"))
 async def start(message: Message, state: FSMContext):
     await state.clear()
-    NAV_HISTORY.pop(message.chat.id, None)
     await database.register_user(
         message.from_user.id, message.chat.id,
         message.from_user.first_name, message.from_user.last_name,
@@ -838,15 +855,15 @@ async def menu_help(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "back_previous")
 async def back_previous(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
-    await restore_previous_screen(callback)
+    # Совместимость со старыми сообщениями: прежняя кнопка «Назад»
+    # больше не использует ненадёжную историю экранов.
+    await back_main(callback, state)
 
 
 @dp.callback_query(F.data == "back_main")
 async def back_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    NAV_HISTORY.pop(callback.message.chat.id, None)
-    await render_screen(callback.message, "⬅️ В меню\n\nВыбери нужный раздел ❤️", reply_markup=main_menu)
+    await render_screen(callback.message, "🏠 Главное меню\n\nВыбери нужный раздел ❤️", reply_markup=main_menu)
     await callback.answer()
 
 
