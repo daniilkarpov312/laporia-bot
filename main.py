@@ -218,6 +218,7 @@ class AssignmentFlow(StatesGroup):
 @dp.message(Command("start"))
 async def start(message: Message, state: FSMContext):
     await state.clear()
+    NAV_HISTORY.pop(message.chat.id, None)
     await database.register_user(
         message.from_user.id, message.chat.id,
         message.from_user.first_name, message.from_user.last_name,
@@ -833,13 +834,15 @@ async def menu_help(callback: CallbackQuery):
 
 
 @dp.callback_query(F.data == "back_previous")
-async def back_previous(callback: CallbackQuery):
+async def back_previous(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
     await restore_previous_screen(callback)
 
 
 @dp.callback_query(F.data == "back_main")
 async def back_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
+    NAV_HISTORY.pop(callback.message.chat.id, None)
     await render_screen(callback.message, "⬅️ В меню\n\nВыбери нужный раздел ❤️", reply_markup=main_menu)
     await callback.answer()
 
@@ -1543,7 +1546,8 @@ async def diary_menu(message: Message, state: FSMContext):
 
 
 @dp.callback_query(F.data == "diary_back")
-async def diary_back(callback: CallbackQuery):
+async def diary_back(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
     pets = await database.get_pets(callback.from_user.id)
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
     await edit_callback_screen(callback,
@@ -1604,7 +1608,8 @@ async def weight_menu(message: Message):
 
 
 @dp.callback_query(F.data == "weight_back")
-async def weight_back(callback: CallbackQuery):
+async def weight_back(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
     pets = await database.get_pets(callback.from_user.id)
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
     await edit_callback_screen(callback,
@@ -1743,7 +1748,8 @@ async def reminder_time(message: Message, state: FSMContext):
 
 
 @dp.callback_query(F.data == "calendar_back")
-async def calendar_back(callback: CallbackQuery):
+async def calendar_back(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
     rows = await database.get_reminders(callback.from_user.id)
     lines = ["🗓 Напоминания семьи", ""]
     lines += [
@@ -1875,7 +1881,8 @@ async def assignment_save(message: Message, state: FSMContext):
 
 
 @dp.callback_query(F.data == "assignments")
-async def assignments_menu(callback: CallbackQuery):
+async def assignments_menu(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
     rows = await database.get_family_assignments(callback.from_user.id)
     lines = ["📋 Семейные поручения", ""]
     buttons = [[InlineKeyboardButton(text="➕ Назначить поручение", callback_data="assignment_create")]]
