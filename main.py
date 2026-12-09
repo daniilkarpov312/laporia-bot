@@ -603,7 +603,7 @@ async def show_pet(callback: CallbackQuery):
 
     level = database.level_for_xp(xp)
 
-    await callback.message.answer(
+    await callback.message.edit_text(
         f"🐾 Карточка питомца\n\n"
         f"Кличка: {name}\n"
         f"Вид: {animal_type}\n"
@@ -657,7 +657,7 @@ async def edit_pet_menu(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text="⬅️ К карточке", callback_data=f"pet_{pet_id}")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ])
-    await callback.message.answer(
+    await callback.message.edit_text(
         f"✏️ Что изменить в карточке «{pet[1]}»?\n\n"
         "Выбери одно поле. Остальные данные и прогресс питомца сохранятся.",
         reply_markup=keyboard
@@ -693,9 +693,11 @@ async def edit_pet_field_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     await state.update_data(edit_pet_id=pet_id, edit_field=field)
     await state.set_state(EditPet.value)
-    await callback.message.answer(
+    await callback.message.edit_text(
         prompts[field] + "\n\nДля выхода нажми «❌ Отмена».",
-        reply_markup=cancel_menu
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ])
     )
     await callback.answer()
 
@@ -1569,7 +1571,7 @@ async def assignment_create_start(callback: CallbackQuery, state: FSMContext):
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"assignpet_{p[0]}")] for p in pets]
     await state.clear()
-    await callback.message.answer("Для какого питомца назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.message.edit_text("Для какого питомца назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -1590,7 +1592,7 @@ async def assignment_choose_pet(callback: CallbackQuery, state: FSMContext):
     for uid, role in members:
         display_name = await get_member_display_name(uid)
         buttons.append([InlineKeyboardButton(text=display_name[:60], callback_data=f"assignmember_{uid}")])
-    await callback.message.answer("Кому назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.message.edit_text("Кому назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -1603,7 +1605,7 @@ async def assignment_choose_member(callback: CallbackQuery, state: FSMContext):
         return
     await state.update_data(assigned_user_id=assigned_id)
     await state.set_state(AssignmentFlow.title)
-    await callback.message.answer("Напиши, что нужно сделать (до 100 символов).")
+    await callback.message.edit_text("Напиши, что нужно сделать (до 100 символов).\n\nОтветь следующим сообщением.")
     await callback.answer()
 
 
@@ -1646,7 +1648,8 @@ async def assignments_menu(callback: CallbackQuery):
             buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_confirm_{assignment_id}")])
     if not rows:
         lines.append("Пока нет активных поручений. Назначение новых поручений можно добавить из следующего этапа.")
-    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None)
+    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -1685,7 +1688,7 @@ async def reminder_done(callback: CallbackQuery):
     ok = await database.complete_reminder(callback.from_user.id, reminder_id)
     await callback.answer("Напоминание закрыто." if ok else "Не удалось обновить.", show_alert=not ok)
     if ok:
-        await callback.message.answer("✅ Напоминание отмечено выполненным.")
+        await callback.message.edit_text("✅ Напоминание отмечено выполненным.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 К календарю", callback_data="calendar_back")]]))
 
 
 @dp.message(F.text == "📰 Лента семьи")
