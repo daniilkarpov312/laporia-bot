@@ -1126,17 +1126,36 @@ async def show_achievements(message: Message, user_id: int):
             text += "🌟 "
         text += f"{title}\n"
 
-    definitions = [
-        ("Первый шаг", 1, "Всего выполнено заданий"),
-        ("Заботливый хозяин", 10, "Всего выполнено заданий"),
-        ("Настоящий энтузиаст", 50, "Всего выполнено заданий"),
+    owner_definitions = [
+        ("Первый шаг", 1),
+        ("Заботливый хозяин", 10),
+        ("Настоящий энтузиаст", 50),
+    ]
+    pet_definitions = [
+        ("Первое достижение", 1),
+        ("Маленькие победы", 10),
+        ("Верный друг", 25),
     ]
     text += "\n🔒 ЕЩЁ МОЖНО ОТКРЫТЬ\n"
-    for title, target, label in definitions:
+    for title, target in owner_definitions:
         if title in earned_titles:
             continue
         progress = min(stats["completed"], target)
-        text += f"• {title} — {label}: {progress}/{target}\n"
+        text += f"🌟 {title}: {progress}/{target} заданий\n"
+
+    pets = await database.get_pets(user_id)
+    for pet in pets:
+        pet_id, pet_name = pet[0], pet[1]
+        pet_stats = await database.get_stats(user_id, pet_id)
+        pet_earned = {
+            earned_title for earned_title, earned_pet, _ in achievements
+            if earned_pet == pet_name
+        }
+        for title, target in pet_definitions:
+            if title in pet_earned:
+                continue
+            progress = min(pet_stats["completed"], target)
+            text += f"🐾 {pet_name} — {title}: {progress}/{target} заданий\n"
 
     await render_screen(
         message,
