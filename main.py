@@ -1226,7 +1226,7 @@ async def pet_transfer_choose(callback: CallbackQuery, state: FSMContext):
     await state.update_data(transfer_pet_id=pet_id)
     await state.set_state(PetTransferFlow.invite_code)
     await callback.message.edit_text(
-        f"Перенос питомца «{pet[1]}». Введи код семьи, в которую нужно перенести карточку.\\n\\nВсе связанные записи будут сохранены."
+        f"Перенос питомца «{pet[1]}». Введи код семьи, в которую нужно перенести карточку.\n\nВсе связанные записи будут сохранены."
     )
     await callback.answer()
 
