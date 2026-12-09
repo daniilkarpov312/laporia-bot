@@ -658,19 +658,30 @@ async def menu_tasks(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data == "menu_diary")
 async def menu_diary(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await diary_menu(callback.message, state)
+    pets = await database.get_pets(callback.from_user.id)
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
+    await callback.message.edit_text("📖 Выбери питомца для дневника:" if pets else "Сначала добавь питомца.", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if pets else main_menu)
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_weight")
 async def menu_weight(callback: CallbackQuery):
-    await weight_menu(callback.message)
+    pets = await database.get_pets(callback.from_user.id)
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
+    await callback.message.edit_text("⚖️ Выбери питомца:" if pets else "Сначала добавь питомца.", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if pets else main_menu)
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_calendar")
 async def menu_calendar(callback: CallbackQuery):
-    await calendar_menu(callback.message)
+    rows = await database.get_reminders(callback.from_user.id)
+    lines = ["🗓 Напоминания семьи", ""]
+    lines += [f"• {datetime.strptime(due, '%Y-%m-%d').strftime('%d.%m.%Y')} в {remind_time} — {pet}: {title}" for _, pet, title, due, remind_time, notes, done in rows]
+    if not rows:
+        lines.append("Активных напоминаний пока нет.")
+    buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
+    buttons.extend([[InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]])
+    await callback.message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -684,20 +695,42 @@ async def menu_achievements(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data == "menu_family")
 async def menu_family(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await family_menu(callback.message, state)
+    await state.clear()
+    info = await database.get_family_info(callback.from_user.id)
+    lines = ["👨‍👩‍👧‍👦 Семья Лапории", "", f"Участников: {info['member_count']}", f"Код приглашения: {info['invite_code']}", "", "Отправь этот код близкому человеку — пусть он откроет бота и введёт /join.", "", "Участники:"]
+    member_buttons = []
+    for user_id, role, joined_at in info["members"]:
+        display_name = await get_member_display_name(user_id)
+        lines.append(f"• {display_name} — {'Владелец' if role == 'owner' else 'Участник'}")
+        if info["owner_id"] == callback.from_user.id and role != "owner":
+            member_buttons.append([InlineKeyboardButton(text=f"Убрать: {display_name[:24]}", callback_data=f"family_remove_{user_id}")])
+    if info["owner_id"] == callback.from_user.id:
+        member_buttons.append([InlineKeyboardButton(text="📦 Перенести питомца в другую семью", callback_data="pet_transfer_start")])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")], *member_buttons, [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]])
+    await callback.message.edit_text("\\n".join(lines), reply_markup=keyboard)
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_activity")
 async def menu_activity(callback: CallbackQuery):
-    await family_activity(callback.message)
+    rows = await database.get_activity_log(callback.from_user.id)
+    lines = ["📰 Последние события семьи", ""]
+    for user_id, action, details, created_at in rows:
+        lines.append(f"• {action}: {details}\\n  {await get_member_display_name(user_id)} · {created_at}")
+    if not rows:
+        lines.append("Пока событий нет.")
+    await callback.message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
     await callback.answer()
 
 
 @dp.callback_query(F.data == "menu_care")
 async def menu_care(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await care_menu(callback.message, state)
+    await state.clear()
+    pets = await database.get_pets(callback.from_user.id)
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"carepet_{p[0]}")] for p in pets]
+    buttons.append([InlineKeyboardButton(text="📋 Семейные поручения", callback_data="assignments")])
+    await callback.message.edit_text("🍽 Выбери питомца, чтобы отметить уход или посмотреть поручения:" if pets else "Сначала добавь питомца.", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if pets else main_menu)
     await callback.answer()
 
 
