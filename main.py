@@ -1003,7 +1003,6 @@ async def task_done(callback: CallbackQuery):
         response += "\n\n🏅 Новые достижения:\n"
         response += "\n".join(f"• {item}" for item in earned)
 
-    await callback.message.edit_text(response)
     await show_tasks(
         callback.message,
         callback.from_user.id
@@ -1699,7 +1698,7 @@ async def assignment_done(callback: CallbackQuery):
     ok = await database.complete_family_assignment(callback.from_user.id, assignment_id)
     await callback.answer("Поручение выполнено." if ok else "Не удалось выполнить.", show_alert=not ok)
     if ok:
-        await callback.message.edit_text("✅ Поручение отмечено выполненным. Запись появится в ленте семьи.")
+        await assignments_menu(callback)
 
 
 @dp.callback_query(F.data.startswith("reminder_done_"))
