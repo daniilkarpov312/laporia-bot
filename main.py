@@ -717,6 +717,7 @@ async def menu_diary(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     pets = await database.get_pets(callback.from_user.id)
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await callback.message.edit_text("📖 Выбери питомца для дневника:" if pets else "Сначала добавь питомца.", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if pets else main_menu)
     await callback.answer()
 
@@ -725,6 +726,7 @@ async def menu_diary(callback: CallbackQuery, state: FSMContext):
 async def menu_weight(callback: CallbackQuery):
     pets = await database.get_pets(callback.from_user.id)
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await callback.message.edit_text("⚖️ Выбери питомца:" if pets else "Сначала добавь питомца.", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons) if pets else main_menu)
     await callback.answer()
 
