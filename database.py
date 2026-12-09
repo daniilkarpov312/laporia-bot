@@ -111,6 +111,8 @@ async def init_db():
         reminder_columns = [row[1] for row in await cursor.fetchall()]
         if "notified_at" not in reminder_columns:
             await db.execute("ALTER TABLE reminders ADD COLUMN notified_at TIMESTAMP")
+        if "remind_time" not in reminder_columns:
+            await db.execute("ALTER TABLE reminders ADD COLUMN remind_time TEXT NOT NULL DEFAULT '09:00'")
         await db.execute("""
             CREATE TABLE IF NOT EXISTS care_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -241,6 +243,12 @@ async def init_db():
             )
         """)
 
+        cursor = await db.execute("PRAGMA table_info(bot_users)")
+        user_columns = [row[1] for row in await cursor.fetchall()]
+        for column in ("first_name", "last_name", "username"):
+            if column not in user_columns:
+                await db.execute(f"ALTER TABLE bot_users ADD COLUMN {column} TEXT")
+
         # Защита от повторной ежедневной отправки.
         await db.execute("""
             CREATE TABLE IF NOT EXISTS daily_deliveries (
@@ -282,15 +290,20 @@ async def init_db():
 # РЕГИСТРАЦИЯ ПОЛЬЗОВАТЕЛЕЙ И ЕЖЕДНЕВНАЯ РАССЫЛКА
 # =========================================================
 
-async def register_user(user_id, chat_id):
+async def register_user(user_id, chat_id, first_name=None, last_name=None, username=None):
     async with aiosqlite.connect(DB_NAME) as db:
         await db.execute("""
-            INSERT INTO bot_users (user_id, chat_id, is_active)
-            VALUES (?, ?, 1)
+            INSERT INTO bot_users (
+                user_id, chat_id, is_active, first_name, last_name, username
+            )
+            VALUES (?, ?, 1, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 chat_id = excluded.chat_id,
-                is_active = 1
-        """, (user_id, chat_id))
+                is_active = 1,
+                first_name = excluded.first_name,
+                last_name = excluded.last_name,
+                username = excluded.username
+        """, (user_id, chat_id, first_name, last_name, username))
         await db.commit()
 
     # Создаём личную семью при первом запуске и привязываем прежние карточки.
@@ -301,6 +314,23 @@ async def register_user(user_id, chat_id):
             (family_id, user_id)
         )
         await db.commit()
+
+
+async def get_user_display_name(user_id):
+    async with aiosqlite.connect(DB_NAME) as db:
+        cursor = await db.execute(
+            "SELECT first_name, last_name, username FROM bot_users WHERE user_id = ?",
+            (user_id,)
+        )
+        row = await cursor.fetchone()
+    if not row:
+        return None
+    full_name = " ".join(part for part in (row[0], row[1]) if part)
+    if full_name:
+        return full_name
+    if row[2]:
+        return "@" + row[2]
+    return None
 
 
 async def get_active_users():
@@ -1302,18 +1332,18 @@ async def get_weight_history(user_id, pet_id, limit=20):
         return await cursor.fetchall()
 
 
-async def add_reminder(user_id, pet_id, title, remind_on, notes=None):
+async def add_reminder(user_id, pet_id, title, remind_on, remind_time="09:00", notes=None):
     async with aiosqlite.connect(DB_NAME) as db:
         family_id = await _family_pet(db, user_id, pet_id)
         if family_id is None:
             return False
         cursor = await db.execute(
-            "INSERT INTO reminders (family_id, pet_id, user_id, title, remind_on, notes) VALUES (?, ?, ?, ?, ?, ?)",
-            (family_id, pet_id, user_id, title.strip(), remind_on, notes)
+            "INSERT INTO reminders (family_id, pet_id, user_id, title, remind_on, remind_time, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (family_id, pet_id, user_id, title.strip(), remind_on, remind_time, notes)
         )
         await db.execute(
             "INSERT INTO activity_logs (family_id, pet_id, user_id, action, details) VALUES (?, ?, ?, ?, ?)",
-            (family_id, pet_id, user_id, "Добавлено напоминание", f"{title.strip()} · {remind_on}")
+            (family_id, pet_id, user_id, "Добавлено напоминание", f"{title.strip()} · {remind_on} {remind_time}")
         )
         await db.commit()
         return cursor.lastrowid
@@ -1323,13 +1353,13 @@ async def get_reminders(user_id, include_completed=False):
     family_id = await get_or_create_family(user_id)
     async with aiosqlite.connect(DB_NAME) as db:
         query = """
-            SELECT r.id, p.name, r.title, r.remind_on, r.notes, r.completed
+            SELECT r.id, p.name, r.title, r.remind_on, r.remind_time, r.notes, r.completed
             FROM reminders r JOIN pets p ON p.id = r.pet_id
             WHERE r.family_id = ?
         """
         if not include_completed:
             query += " AND r.completed = 0"
-        query += " ORDER BY r.remind_on, r.id LIMIT 50"
+        query += " ORDER BY r.remind_on, r.remind_time, r.id LIMIT 50"
         cursor = await db.execute(query, (family_id,))
         return await cursor.fetchall()
 
@@ -1398,14 +1428,20 @@ async def get_activity_log(user_id, limit=30):
         return await cursor.fetchall()
 
 
-async def get_due_reminders(now_iso):
+async def get_due_reminders(now_date, now_time):
     async with aiosqlite.connect(DB_NAME) as db:
         cursor = await db.execute("""
-            SELECT r.id, r.family_id, p.name, r.title, r.remind_on, r.notes
+            SELECT r.id, r.family_id, p.name, r.title,
+                   r.remind_on, r.remind_time, r.notes
             FROM reminders r JOIN pets p ON p.id = r.pet_id
-            WHERE r.remind_on <= ? AND r.completed = 0 AND r.notified_at IS NULL
-            ORDER BY r.remind_on, r.id
-        """, (now_iso,))
+            WHERE (
+                r.remind_on < ?
+                OR (r.remind_on = ? AND r.remind_time <= ?)
+            )
+              AND r.completed = 0
+              AND r.notified_at IS NULL
+            ORDER BY r.remind_on, r.remind_time, r.id
+        """, (now_date, now_date, now_time))
         return await cursor.fetchall()
 
 
