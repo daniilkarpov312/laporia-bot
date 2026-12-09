@@ -1328,7 +1328,7 @@ async def weight_save(message: Message, state: FSMContext):
     data = await state.get_data()
     ok = await database.add_weight_record(message.from_user.id, data["pet_id"], value)
     await state.clear()
-    await message.answer("✅ Вес записан." if ok else "Не удалось сохранить вес.", reply_markup=main_menu)
+    await render_screen(message, "✅ Вес записан." if ok else "Не удалось сохранить вес.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
 
 
 @dp.message(F.text == "🗓 Календарь и напоминания")
@@ -1375,7 +1375,7 @@ async def reminder_title(message: Message, state: FSMContext):
         return
     await state.update_data(title=title)
     await state.set_state(ReminderFlow.date)
-    await message.answer("Введи дату ДД.ММ.ГГГГ.\nНапример: 15.12.2026.")
+    await render_screen(message, "Введи дату ДД.ММ.ГГГГ.\nНапример: 15.12.2026.")
 
 
 @dp.message(ReminderFlow.date)
@@ -1389,7 +1389,7 @@ async def reminder_date(message: Message, state: FSMContext):
         return
     await state.update_data(remind_on=due.isoformat())
     await state.set_state(ReminderFlow.time)
-    await message.answer("Во сколько напомнить? Введи время в формате ЧЧ:ММ по Екатеринбургу.\nНапример: 09:30.")
+    await render_screen(message, "Во сколько напомнить? Введи время в формате ЧЧ:ММ по Екатеринбургу.\nНапример: 09:30.")
 
 
 @dp.message(ReminderFlow.time)
@@ -1406,13 +1406,31 @@ async def reminder_time(message: Message, state: FSMContext):
         data["remind_on"], parsed_time.strftime("%H:%M")
     )
     await state.clear()
-    await message.answer(
+    await render_screen(
+        message,
         "✅ Напоминание сохранено.\n"
         f"Дата: {datetime.strptime(data['remind_on'], '%Y-%m-%d').strftime('%d.%m.%Y')}\n"
         f"Время: {parsed_time.strftime('%H:%M')} (Екатеринбург, UTC+5)"
         if ok else "Не удалось сохранить напоминание.",
-        reply_markup=main_menu
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 К календарю", callback_data="calendar_back")]])
     )
+
+
+@dp.callback_query(F.data == "calendar_back")
+async def calendar_back(callback: CallbackQuery):
+    rows = await database.get_reminders(callback.from_user.id)
+    lines = ["🗓 Напоминания семьи", ""]
+    lines += [
+        f"• {datetime.strptime(due, '%Y-%m-%d').strftime('%d.%m.%Y')} в {remind_time} — {pet}: {title}"
+        for _, pet, title, due, remind_time, notes, done in rows
+    ]
+    if not rows:
+        lines.append("Активных напоминаний пока нет.")
+    buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
+    buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
+    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
 
 
 @dp.message(F.text == "🍽 Уход и поручения")
@@ -1424,7 +1442,7 @@ async def care_menu(message: Message, state: FSMContext):
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"carepet_{p[0]}")] for p in pets]
     buttons.append([InlineKeyboardButton(text="📋 Семейные поручения", callback_data="assignments")])
-    await message.answer("🍽 Выбери питомца, чтобы отметить уход или посмотреть поручения:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await render_screen(message, "🍽 Выбери питомца, чтобы отметить уход или посмотреть поручения:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
 @dp.callback_query(F.data.startswith("carepet_"))
@@ -1440,7 +1458,8 @@ async def care_pet(callback: CallbackQuery):
         ("Прогулка", "🦮 Погулял(а)"), ("Лоток", "🧹 Убрал(а) лоток"),
         ("Уход", "🪮 Уход / гигиена")
     ]]
-    await callback.message.answer(f"Отметки ухода для {pet[1]}:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    await callback.message.edit_text(f"Отметки ухода для {pet[1]}:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -1451,7 +1470,7 @@ async def care_log_save(callback: CallbackQuery):
     ok = await database.add_care_log(callback.from_user.id, pet_id, care_type)
     await callback.answer("Отметка сохранена." if ok else "Не удалось сохранить.", show_alert=not ok)
     if ok:
-        await callback.message.answer(f"✅ Отмечено: {care_type}. Семья увидит эту запись в общей ленте.")
+        await callback.message.edit_text(f"✅ Отмечено: {care_type}. Семья увидит эту запись в общей ленте.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
 
 
 @dp.callback_query(F.data == "assignment_create")
@@ -1585,12 +1604,12 @@ async def reminder_done(callback: CallbackQuery):
 async def family_activity(message: Message):
     rows = await database.get_activity_log(message.from_user.id)
     if not rows:
-        await message.answer("📰 Пока событий нет. Когда семья начнёт вести дневник, отмечать уход и записывать вес, события появятся здесь.", reply_markup=main_menu)
+        await render_screen(message, "📰 Пока событий нет. Когда семья начнёт вести дневник, отмечать уход и записывать вес, события появятся здесь.", reply_markup=main_menu)
         return
     lines = ["📰 Последние события семьи", ""]
     for user_id, action, details, created_at in rows:
         lines.append(f"• {action}: {details}\n  Участник ID {user_id} · {created_at}")
-    await message.answer("\n".join(lines), reply_markup=main_menu)
+    await render_screen(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
 
 
 # =========================================================
@@ -1600,7 +1619,8 @@ async def family_activity(message: Message):
 @dp.message(Command("help"))
 @dp.message(F.text == "ℹ️ Помощь")
 async def help_message(message: Message):
-    await message.answer(
+    await render_screen(
+        message,
         "🐾 «Лапория» — помощник для владельцев кошек и собак.\n\n"
         "Доступные разделы:\n"
         "🐾 Мои питомцы — карточки животных.\n"
