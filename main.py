@@ -78,6 +78,11 @@ def format_display_datetime(value):
     if not value:
         return "—"
     raw = str(value).strip()
+    if len(raw) == 10:
+        try:
+            return datetime.strptime(raw, "%Y-%m-%d").strftime("%d.%m.%Y")
+        except ValueError:
+            pass
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if parsed.tzinfo is None:
@@ -1457,7 +1462,7 @@ async def family_join_finish(message: Message, state: FSMContext):
     result = await database.join_family(message.from_user.id, message.text or "")
     await state.clear()
     messages = {
-        "ok": "🎉 Ты присоединился к семье! Теперь общие карточки питомцев и семейные записи доступны тебе.",
+        "ok": "🎉 Ты присоединился к семье! Все твои питомцы из личной семьи и их история перенесены в новое семейное пространство.",
         "invalid": "Код должен состоять из 8 символов. Попробуй ещё раз через /join.",
         "not_found": "Такого кода не найдено. Проверь его у владельца семьи.",
         "already_member": "Ты уже состоишь в этой семье.",
