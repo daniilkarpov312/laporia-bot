@@ -1085,7 +1085,7 @@ async def complete_charity(callback: CallbackQuery):
         show_alert=True
     )
 
-    await callback.message.edit_text(response, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📅 К заданиям", callback_data="tasks_refresh")]]))
+    await callback.message.edit_text(response, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📅 К заданиям", callback_data="back_main")]]))
 
     await show_tasks(
         callback.message,
