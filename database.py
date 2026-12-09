@@ -1180,6 +1180,70 @@ async def get_family_info(user_id):
                 "owner_id": info[2], "member_count": info[3], "members": members}
 
 
+async def transfer_pet_to_family(owner_id, pet_id, invite_code):
+    """Переносит питомца и все связанные записи в другую семью одной транзакцией."""
+    code = (invite_code or "").strip().upper()
+    if len(code) != 8:
+        return {"status": "invalid_code"}
+
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("BEGIN IMMEDIATE")
+
+        cursor = await db.execute(
+            "SELECT family_id, role FROM family_members WHERE user_id = ?",
+            (owner_id,)
+        )
+        actor = await cursor.fetchone()
+        if not actor or actor[1] != "owner":
+            await db.rollback()
+            return {"status": "forbidden"}
+
+        source_family_id = actor[0]
+        cursor = await db.execute(
+            "SELECT id FROM pets WHERE id = ? AND family_id = ?",
+            (pet_id, source_family_id)
+        )
+        if not await cursor.fetchone():
+            await db.rollback()
+            return {"status": "pet_not_found"}
+
+        cursor = await db.execute(
+            "SELECT id FROM families WHERE invite_code = ?",
+            (code,)
+        )
+        target = await cursor.fetchone()
+        if not target:
+            await db.rollback()
+            return {"status": "family_not_found"}
+
+        target_family_id = target[0]
+        if target_family_id == source_family_id:
+            await db.rollback()
+            return {"status": "same_family"}
+
+        # Все таблицы с family_id и pet_id должны переехать вместе с карточкой.
+        for table in (
+            "diary_entries",
+            "weight_history",
+            "reminders",
+            "care_logs",
+            "task_assignments",
+            "activity_logs",
+        ):
+            await db.execute(
+                f"UPDATE {table} SET family_id = ? WHERE pet_id = ? AND family_id = ?",
+                (target_family_id, pet_id, source_family_id)
+            )
+
+        await db.execute(
+            "UPDATE pets SET family_id = ? WHERE id = ? AND family_id = ?",
+            (target_family_id, pet_id, source_family_id)
+        )
+        await db.commit()
+
+    return {"status": "ok", "family_id": target_family_id}
+
+
 async def join_family(user_id, invite_code):
     code = (invite_code or "").strip().upper()
     if len(code) != 8:
