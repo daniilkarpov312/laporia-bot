@@ -512,7 +512,7 @@ async def list_pets(callback: CallbackQuery):
     pets = await database.get_pets(callback.from_user.id)
 
     if not pets:
-        await callback.message.answer(
+        await callback.message.edit_text(
             "Пока питомцев нет. Добавь первого через раздел «Мои питомцы».",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="➕ Добавить питомца", callback_data="add_pet")],
@@ -536,7 +536,7 @@ async def list_pets(callback: CallbackQuery):
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=buttons)
 
-    await callback.message.answer(
+    await callback.message.edit_text(
         "📋 Твои питомцы.\n\nВыбери карточку:",
         reply_markup=keyboard
     )
@@ -1225,6 +1225,17 @@ async def diary_menu(message: Message, state: FSMContext):
     await render_screen(message, "📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
+@dp.callback_query(F.data == "diary_back")
+async def diary_back(callback: CallbackQuery):
+    pets = await database.get_pets(callback.from_user.id)
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
+    await callback.message.edit_text(
+        "📖 Выбери питомца для дневника:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
+    )
+    await callback.answer()
+
+
 @dp.callback_query(F.data.regexp(r"^diary_\d+$"))
 async def diary_select(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.split("_")[1])
@@ -1234,8 +1245,9 @@ async def diary_select(callback: CallbackQuery, state: FSMContext):
     if not rows:
         lines.append("Записей пока нет.")
     await state.update_data(pet_id=pet_id)
-    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+    await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Добавить запись", callback_data=f"diary_new_{pet_id}")],
+        [InlineKeyboardButton(text="⬅️ К выбору питомца", callback_data="diary_back")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ]))
     await callback.answer()
@@ -1246,7 +1258,7 @@ async def diary_new(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.rsplit("_", 1)[1])
     await state.update_data(pet_id=pet_id)
     await state.set_state(DiaryFlow.text)
-    await callback.message.answer("Напиши заметку для дневника (до 2000 символов).")
+    await callback.message.edit_text("Напиши заметку для дневника (до 2000 символов).\n\nОтправь текст следующим сообщением.")
     await callback.answer()
 
 
@@ -1334,7 +1346,7 @@ async def reminder_start(callback: CallbackQuery, state: FSMContext):
     if not buttons:
         await callback.answer("Сначала добавь питомца.", show_alert=True)
         return
-    await callback.message.answer("Для какого питомца напоминание?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.message.edit_text("Для какого питомца напоминание?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
 
@@ -1343,7 +1355,7 @@ async def reminder_pet(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.split("_")[1])
     await state.update_data(pet_id=pet_id)
     await state.set_state(ReminderFlow.title)
-    await callback.message.answer("Что нужно напомнить?")
+    await callback.message.edit_text("Что нужно напомнить?\n\nОтветь следующим сообщением.")
     await callback.answer()
 
 
