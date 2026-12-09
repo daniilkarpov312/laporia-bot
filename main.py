@@ -12,8 +12,10 @@ from aiogram.types import (
     Message,
     CallbackQuery,
     InlineKeyboardMarkup,
-    InlineKeyboardButton
+    InlineKeyboardButton,
+    ReplyKeyboardRemove
 )
+from aiogram import BaseMiddleware
 
 import database
 
@@ -25,6 +27,22 @@ if not TOKEN:
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
+
+
+class DeletePrivateUserMessagesMiddleware(BaseMiddleware):
+    """Удаляет входящие сообщения пользователя после обработки в личном чате."""
+    async def __call__(self, handler, event, data):
+        try:
+            return await handler(event, data)
+        finally:
+            if getattr(event, "chat", None) and event.chat.type == "private":
+                try:
+                    await event.delete()
+                except Exception as error:
+                    print(f"Не удалось удалить сообщение пользователя: {error}")
+
+
+dp.message.middleware(DeletePrivateUserMessagesMiddleware())
 
 # Последнее навигационное сообщение бота в каждом чате.
 # Если Telegram не позволяет его отредактировать, создаём новое и обновляем ID.
@@ -54,6 +72,24 @@ async def render_screen(message: Message, text: str, reply_markup=None):
 
 
 LOCAL_TZ = ZoneInfo("Asia/Yekaterinburg")
+
+
+def format_display_datetime(value):
+    if not value:
+        return "—"
+    raw = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=ZoneInfo("UTC"))
+        return parsed.astimezone(LOCAL_TZ).strftime("%d.%m.%Y · %H:%M")
+    except ValueError:
+        try:
+            return datetime.strptime(raw[:10], "%Y-%m-%d").strftime("%d.%m.%Y")
+        except ValueError:
+            return raw
+
+
 DAILY_SEND_HOUR = 9
 DAILY_SEND_MINUTE = 0
 
@@ -150,6 +186,11 @@ async def start(message: Message, state: FSMContext):
         message.from_user.first_name, message.from_user.last_name,
         message.from_user.username
     )
+    try:
+        temporary = await message.answer(" ", reply_markup=ReplyKeyboardRemove())
+        await temporary.delete()
+    except Exception as error:
+        print(f"Не удалось убрать старую клавиатуру: {error}")
 
     await render_screen(
         message,
@@ -199,7 +240,7 @@ async def pets_menu(message: Message, state: FSMContext):
             ],
             [
                 InlineKeyboardButton(
-                    text="🏠 Главное меню",
+                    text="⬅️ В меню",
                     callback_data="back_main"
                 )
             ]
@@ -211,7 +252,11 @@ async def pets_menu(message: Message, state: FSMContext):
         "🐾 Мои питомцы\n\n"
         "Здесь можно добавлять животных и "
         "просматривать их личные карточки.",
-        reply_markup=keyboard
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="➕ Добавить питомца", callback_data="add_pet")],
+            [InlineKeyboardButton(text="📋 Мои питомцы", callback_data="list_pets")],
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
+        ])
     )
 
 
@@ -587,6 +632,7 @@ async def show_pet(callback: CallbackQuery):
         f"До следующего уровня: {100 - xp % 100} XP",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="✏️ Редактировать карточку", callback_data=f"edit_pet_{pet_id}")],
+            [InlineKeyboardButton(text="🗑 Удалить карточку", callback_data=f"delete_pet_start_{pet_id}")],
             [InlineKeyboardButton(text="⬅️ К списку питомцев", callback_data="list_pets")],
             [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
         ])
@@ -598,6 +644,54 @@ async def show_pet(callback: CallbackQuery):
 # =========================================================
 # РЕДАКТИРОВАНИЕ КАРТОЧКИ ПИТОМЦА
 # =========================================================
+
+@dp.callback_query(F.data.startswith("delete_pet_start_"))
+async def delete_pet_start(callback: CallbackQuery):
+    try:
+        pet_id = int(callback.data.rsplit("_", 1)[1])
+    except ValueError:
+        await callback.answer("Не удалось определить питомца.", show_alert=True)
+        return
+    pet = await database.get_pet(callback.from_user.id, pet_id)
+    if not pet:
+        await callback.answer("Питомец не найден.", show_alert=True)
+        return
+    info = await database.get_family_info(callback.from_user.id)
+    if info["owner_id"] != callback.from_user.id:
+        await callback.answer("Удалять карточки может только владелец семьи.", show_alert=True)
+        return
+    await callback.message.edit_text(
+        f"⚠️ Удалить карточку питомца «{pet[1]}»?\\n\\n"
+        "Будут удалены связанные записи дневника, история веса, напоминания, уход и задания.\\n"
+        "Восстановить данные будет нельзя.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🗑 Да, удалить", callback_data=f"delete_pet_confirm_{pet_id}")],
+            [InlineKeyboardButton(text="↩️ Отмена", callback_data=f"pet_{pet_id}")]
+        ])
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("delete_pet_confirm_"))
+async def delete_pet_confirm(callback: CallbackQuery):
+    try:
+        pet_id = int(callback.data.rsplit("_", 1)[1])
+    except ValueError:
+        await callback.answer("Не удалось определить питомца.", show_alert=True)
+        return
+    result = await database.delete_pet_from_family(callback.from_user.id, pet_id)
+    if result["status"] != "ok":
+        await callback.answer("Удаление недоступно: карточка не найдена или нет прав.", show_alert=True)
+        return
+    await callback.message.edit_text(
+        "🗑 Карточка питомца и связанные данные удалены.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📋 К списку питомцев", callback_data="list_pets")],
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
+        ])
+    )
+    await callback.answer("Карточка удалена.")
+
 
 @dp.callback_query(F.data == "menu_pets")
 async def menu_pets(callback: CallbackQuery, state: FSMContext):
@@ -674,7 +768,7 @@ async def menu_activity(callback: CallbackQuery):
     rows = await database.get_activity_log(callback.from_user.id)
     lines = ["📰 Последние события семьи", ""]
     for user_id, action, details, created_at in rows:
-        lines.append(f"• {action}: {details}\n  {await get_member_display_name(user_id)} · {created_at}")
+        lines.append(f"• {action}: {details}\n  {await get_member_display_name(user_id)} · {format_display_datetime(created_at)}")
     if not rows:
         lines.append("Пока событий нет.")
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
@@ -1160,7 +1254,7 @@ async def show_achievements(message: Message, user_id: int):
         f"⭐ Опыт аккаунта: {stats['xp']} XP\n"
         f"🏅 Уровень: {stats['level']}\n"
         f"✅ Выполнено заданий: {stats['completed']}\n"
-        f"🔥 Серия: {streak} дн.\n\n"
+        f"🔥 Серия: {streak} {('день' if streak % 10 == 1 and streak % 100 != 11 else 'дня' if 2 <= streak % 10 <= 4 and not 12 <= streak % 100 <= 14 else 'дней')}\n\n"
     )
 
     if not achievements:
@@ -1419,7 +1513,9 @@ async def diary_select(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.split("_")[1])
     rows = await database.get_diary_entries(callback.from_user.id, pet_id)
     lines = ["📖 Последние записи", ""]
-    lines += [f"• {kind} · {created}\n{entry}\nУчастник ID {author}\n" for kind, entry, created, author in rows]
+    for kind, entry, created, author in rows:
+        author_name = await get_member_display_name(author)
+        lines.append(f"• {kind} · {format_display_datetime(created)}\n{entry}\n{author_name}\n")
     if not rows:
         lines.append("Записей пока нет.")
     await state.update_data(pet_id=pet_id)
@@ -1478,7 +1574,9 @@ async def weight_select(callback: CallbackQuery):
     pet_id = int(callback.data.split("_")[1])
     rows = await database.get_weight_history(callback.from_user.id, pet_id)
     lines = ["⚖️ История веса", ""]
-    lines += [f"• {weight} кг — {recorded} · ID {author}" for weight, recorded, author in rows]
+    for weight, recorded, author in rows:
+        author_name = await get_member_display_name(author)
+        lines.append(f"• {weight} кг — {format_display_datetime(recorded)} · {author_name}")
     if not rows:
         lines.append("История пока пустая.")
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -1637,7 +1735,7 @@ async def care_pet(callback: CallbackQuery):
         return
     buttons = [[InlineKeyboardButton(text=label, callback_data=f"carelog_{pet_id}_{kind}")] for kind, label in [
         ("Кормление", "🥣 Покормил(а)"), ("Вода", "💧 Обновил(а) воду"),
-        ("Прогулка", "🦮 Погулял(а)"), ("Лоток", "🧹 Убрал(а) лоток"),
+        *([("Прогулка", "🦮 Погулял(а)")] if pet[2] == "Собака" else [("Лоток", "🧹 Убрал(а) лоток")]),
         ("Уход", "🪮 Уход / гигиена")
     ]]
     buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
@@ -1807,11 +1905,16 @@ async def help_message(message: Message):
         message,
         "🐾 «Лапория» — помощник для владельцев кошек и собак.\n\n"
         "Доступные разделы:\n"
-        "🐾 Мои питомцы — карточки животных.\n"
-        "📅 Ежедневные задания — задания для каждого питомца.\n"
-        "💚 Доброе дело недели — благотворительные задания.\n"
-        "🏆 Достижения — твои награды и прогресс.\n\n"
-        "Выбирай нужный раздел в главном меню.",
+        "🐾 Мои питомцы — карточки и данные животных.\n"
+        "📅 Мой день — ежедневные задания и награды.\n"
+        "📖 Дневник — заметки о питомцах.\n"
+        "⚖️ История веса — динамика веса.\n"
+        "🗓 Календарь — семейные напоминания.\n"
+        "🏆 Достижения — опыт и прогресс.\n"
+        "👨‍👩‍👧‍👦 Семья — участники и приглашения.\n"
+        "📰 Лента семьи — общие события.\n"
+        "🍽 Уход и поручения — уход и задачи для семьи.\n\n"
+        "Выбирай раздел в главном меню.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
         ])
