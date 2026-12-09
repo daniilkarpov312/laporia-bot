@@ -448,7 +448,7 @@ async def skip_pet_weight(callback: CallbackQuery, state: FSMContext):
         "Вес: Не указан",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="list_pets")],
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
         ])
     )
     await callback.answer()
@@ -522,7 +522,7 @@ async def enter_weight(message: Message, state: FSMContext):
         f"Вес: {str(data.get('weight')) + ' кг' if data.get('weight') else 'Не указан'}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="list_pets")],
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
         ])
     )
 
@@ -540,7 +540,7 @@ async def list_pets(callback: CallbackQuery):
             "Пока питомцев нет. Добавь первого через раздел «Мои питомцы».",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="➕ Добавить питомца", callback_data="add_pet")],
-                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+                [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
             ])
         )
         await callback.answer()
@@ -639,7 +639,7 @@ async def show_pet(callback: CallbackQuery):
             [InlineKeyboardButton(text="✏️ Редактировать карточку", callback_data=f"edit_pet_{pet_id}")],
             [InlineKeyboardButton(text="🗑 Удалить карточку", callback_data=f"delete_pet_start_{pet_id}")],
             [InlineKeyboardButton(text="⬅️ К списку питомцев", callback_data="list_pets")],
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
         ])
     )
 
@@ -666,7 +666,7 @@ async def delete_pet_start(callback: CallbackQuery):
         await callback.answer("Удалять карточки может только владелец семьи.", show_alert=True)
         return
     await callback.message.edit_text(
-        f"⚠️ Удалить карточку питомца «{pet[1]}»?\\n\\n"
+        f"⚠️ Удалить карточку питомца «{pet[1]}»?\n\n"
         "Будут удалены связанные записи дневника, история веса, напоминания, уход и задания.\\n"
         "Восстановить данные будет нельзя.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -737,7 +737,7 @@ async def menu_calendar(callback: CallbackQuery):
     if not rows:
         lines.append("Активных напоминаний пока нет.")
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
-    buttons.extend([[InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]])
+    buttons.extend([[InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")],[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]])
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -763,7 +763,7 @@ async def menu_family(callback: CallbackQuery, state: FSMContext):
             member_buttons.append([InlineKeyboardButton(text=f"Убрать: {display_name[:24]}", callback_data=f"family_remove_{user_id}")])
     if info["owner_id"] == callback.from_user.id:
         member_buttons.append([InlineKeyboardButton(text="📦 Перенести питомца в другую семью", callback_data="pet_transfer_start")])
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")], *member_buttons, [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")], *member_buttons, [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]])
     await callback.message.edit_text("\n".join(lines), reply_markup=keyboard)
     await callback.answer()
 
@@ -776,7 +776,7 @@ async def menu_activity(callback: CallbackQuery):
         lines.append(f"• {action}: {details}\n  {await get_member_display_name(user_id)} · {format_display_datetime(created_at)}")
     if not rows:
         lines.append("Пока событий нет.")
-    await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+    await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
     await callback.answer()
 
 
@@ -800,7 +800,7 @@ async def menu_help(callback: CallbackQuery):
 @dp.callback_query(F.data == "back_main")
 async def back_main(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await render_screen(callback.message, "🏠 Главное меню\n\nВыбери нужный раздел ❤️", reply_markup=main_menu)
+    await render_screen(callback.message, "⬅️ В меню\n\nВыбери нужный раздел ❤️", reply_markup=main_menu)
     await callback.answer()
 
 
@@ -824,7 +824,7 @@ async def edit_pet_menu(callback: CallbackQuery, state: FSMContext):
         [InlineKeyboardButton(text="Порода", callback_data=f"editfield_{pet_id}_breed")],
         [InlineKeyboardButton(text="Вес", callback_data=f"editfield_{pet_id}_weight")],
         [InlineKeyboardButton(text="⬅️ К карточке", callback_data=f"pet_{pet_id}")],
-        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
     ])
     await callback.message.edit_text(
         f"✏️ Что изменить в карточке «{pet[1]}»?\n\n"
@@ -957,7 +957,7 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
         "✅ Карточка обновлена! Остальные данные, задания и достижения сохранены.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="list_pets")],
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
         ])
     )
 
@@ -1070,7 +1070,7 @@ async def show_tasks(message: Message, user_id: int):
 
     buttons.append([
         InlineKeyboardButton(
-            text="🏠 Главное меню",
+            text="⬅️ В меню",
             callback_data="back_main"
         )
     ])
@@ -1103,7 +1103,7 @@ async def task_confirm(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "task_cancel")
 async def task_cancel(callback: CallbackQuery):
-    await callback.message.edit_text("Выполнение отменено. Прогресс не изменён.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📅 Вернуться к заданиям", callback_data="menu_tasks")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+    await callback.message.edit_text("Выполнение отменено. Прогресс не изменён.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📅 Вернуться к заданиям", callback_data="menu_tasks")],[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
     await callback.answer("Отменено")
 
 
@@ -1314,7 +1314,7 @@ async def show_achievements(message: Message, user_id: int):
         message,
         text,
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
         ])
     )
 
@@ -1357,7 +1357,7 @@ async def family_menu(message: Message, state: FSMContext):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")],
         *member_buttons,
-        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
     ])
     await render_screen(message, "\n".join(lines), reply_markup=keyboard)
 
@@ -1395,7 +1395,7 @@ async def family_back(callback: CallbackQuery):
     if info["owner_id"] == callback.from_user.id:
         buttons.append([InlineKeyboardButton(text="📦 Перенести питомца в другую семью", callback_data="pet_transfer_start")])
     buttons.append([InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")])
-    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1527,7 +1527,7 @@ async def diary_select(callback: CallbackQuery, state: FSMContext):
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Добавить запись", callback_data=f"diary_new_{pet_id}")],
         [InlineKeyboardButton(text="⬅️ К выбору питомца", callback_data="diary_back")],
-        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
     ]))
     await callback.answer()
 
@@ -1550,7 +1550,7 @@ async def diary_save(message: Message, state: FSMContext):
     data = await state.get_data()
     ok = await database.add_diary_entry(message.from_user.id, data["pet_id"], value)
     await state.clear()
-    await render_screen(message, "✅ Запись добавлена." if ok else "Не удалось сохранить запись.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+    await render_screen(message, "✅ Запись добавлена." if ok else "Не удалось сохранить запись.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
 @dp.message(F.text == "⚖️ История веса")
@@ -1587,7 +1587,7 @@ async def weight_select(callback: CallbackQuery):
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Записать вес", callback_data=f"weight_new_{pet_id}")],
         [InlineKeyboardButton(text="⬅️ К выбору питомца", callback_data="weight_back")],
-        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
     ]))
     await callback.answer()
 
@@ -1613,7 +1613,7 @@ async def weight_save(message: Message, state: FSMContext):
     data = await state.get_data()
     ok = await database.add_weight_record(message.from_user.id, data["pet_id"], value)
     await state.clear()
-    await render_screen(message, "✅ Вес записан." if ok else "Не удалось сохранить вес.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+    await render_screen(message, "✅ Вес записан." if ok else "Не удалось сохранить вес.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
 @dp.message(F.text == "🗓 Календарь и напоминания")
@@ -1628,7 +1628,7 @@ async def calendar_menu(message: Message):
         lines.append("Активных напоминаний пока нет.")
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
     buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
-    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await render_screen(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
 
@@ -1713,7 +1713,7 @@ async def calendar_back(callback: CallbackQuery):
         lines.append("Активных напоминаний пока нет.")
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, remind_time, notes, done in rows]
     buttons.append([InlineKeyboardButton(text="➕ Добавить напоминание", callback_data="reminder_add")])
-    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1743,7 +1743,7 @@ async def care_pet(callback: CallbackQuery):
         *([("Прогулка", "🦮 Погулял(а)")] if pet[2] == "Собака" else [("Лоток", "🧹 Убрал(а) лоток")]),
         ("Уход", "🪮 Уход / гигиена")
     ]]
-    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await callback.message.edit_text(f"Отметки ухода для {pet[1]}:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1755,7 +1755,7 @@ async def care_log_save(callback: CallbackQuery):
     ok = await database.add_care_log(callback.from_user.id, pet_id, care_type)
     await callback.answer("Отметка сохранена." if ok else "Не удалось сохранить.", show_alert=not ok)
     if ok:
-        await callback.message.edit_text(f"✅ Отмечено: {care_type}. Семья увидит эту запись в общей ленте.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+        await callback.message.edit_text(f"✅ Отмечено: {care_type}. Семья увидит эту запись в общей ленте.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
 @dp.callback_query(F.data == "assignment_create")
@@ -1828,7 +1828,7 @@ async def assignment_save(message: Message, state: FSMContext):
     data = await state.get_data()
     ok = await database.assign_task(message.from_user.id, data["pet_id"], data["assigned_user_id"], data["title"], due_on)
     await state.clear()
-    await render_screen(message, "✅ Поручение назначено." if ok else "Не удалось назначить поручение.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📋 К поручениям", callback_data="assignments")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+    await render_screen(message, "✅ Поручение назначено." if ok else "Не удалось назначить поручение.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📋 К поручениям", callback_data="assignments")],[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
 @dp.callback_query(F.data == "assignments")
@@ -1843,7 +1843,7 @@ async def assignments_menu(callback: CallbackQuery):
             buttons.append([InlineKeyboardButton(text=f"✅ Выполнить: {title[:28]}", callback_data=f"assignment_confirm_{assignment_id}")])
     if not rows:
         lines.append("Пока нет активных поручений. Назначение новых поручений можно добавить из следующего этапа.")
-    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    buttons.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")])
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1864,7 +1864,7 @@ async def assignment_confirm(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "assignment_cancel")
 async def assignment_cancel(callback: CallbackQuery):
-    await callback.message.edit_text("Выполнение поручения отменено. Изменений нет.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📋 К поручениям", callback_data="assignments")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+    await callback.message.edit_text("Выполнение поручения отменено. Изменений нет.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📋 К поручениям", callback_data="assignments")],[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
     await callback.answer("Отменено")
 
 
@@ -1895,8 +1895,8 @@ async def family_activity(message: Message):
     lines = ["📰 Последние события семьи", ""]
     for user_id, action, details, created_at in rows:
         display_name = await get_member_display_name(user_id)
-        lines.append(f"• {action}: {details}\n  {display_name} · {created_at}")
-    await render_screen(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
+        lines.append(f"• {action}: {details}\n  {display_name} · {format_display_datetime(created_at)}")
+    await render_screen(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]]))
 
 
 # =========================================================
@@ -1921,7 +1921,7 @@ async def help_message(message: Message):
         "🍽 Уход и поручения — уход и задачи для семьи.\n\n"
         "Выбирай раздел в главном меню.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="back_main")]
         ])
     )
 
