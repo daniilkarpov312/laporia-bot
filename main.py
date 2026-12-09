@@ -333,16 +333,11 @@ async def enter_birth_date(message: Message, state: FSMContext):
         )
 
         if birth_date.date() > datetime.now().date():
-            await message.answer(
-                "Дата рождения не может быть в будущем."
-            )
+            await render_screen(message, "Дата рождения не может быть в будущем.")
             return
 
     except (ValueError, AttributeError):
-        await message.answer(
-            "Не удалось распознать дату.\n"
-            "Используй формат ДД.ММ.ГГГГ, например 15.08.2026."
-        )
+        await render_screen(message, "Не удалось распознать дату.\nИспользуй формат ДД.ММ.ГГГГ, например 15.08.2026.")
         return
 
     await state.update_data(
@@ -358,9 +353,7 @@ async def enter_approximate_age(message: Message, state: FSMContext):
     age = (message.text or "").strip()
 
     if not age or len(age) > 50:
-        await message.answer(
-            "Укажи возраст коротко, например: 2 месяца."
-        )
+        await render_screen(message, "Укажи возраст коротко, например: 2 месяца.")
         return
 
     await state.update_data(
@@ -492,15 +485,11 @@ async def enter_weight(message: Message, state: FSMContext):
             weight = float(value.replace(",", "."))
 
             if not 0 < weight <= 200:
-                await message.answer(
-                    "Введи вес от 0 до 200 кг или нажми «Пропустить»."
-                )
+                await render_screen(message, "Введи вес от 0 до 200 кг или нажми «Пропустить».")
                 return
 
         except ValueError:
-            await message.answer(
-                "Введи вес числом, например 3.5, или нажми «Пропустить»."
-            )
+            await render_screen(message, "Введи вес числом, например 3.5, или нажми «Пропустить».")
             return
 
     await state.update_data(weight=weight)
@@ -1306,7 +1295,7 @@ async def family_join_finish(message: Message, state: FSMContext):
         "already_member": "Ты уже состоишь в этой семье.",
         "in_other_family": "У тебя уже есть семейное пространство. Один аккаунт может состоять только в одной семье."
     }
-    await message.answer(messages[result["status"]], reply_markup=main_menu)
+    await render_screen(message, messages[result["status"]], reply_markup=main_menu)
 
 
 @dp.callback_query(F.data.startswith("family_remove_"))
