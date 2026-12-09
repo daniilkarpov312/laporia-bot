@@ -1539,7 +1539,7 @@ async def diary_new(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.rsplit("_", 1)[1])
     await state.update_data(pet_id=pet_id)
     await state.set_state(DiaryFlow.text)
-    await callback.message.edit_text("Напиши заметку для дневника (до 2000 символов).\n\nОтправь текст следующим сообщением.")
+    await callback.message.edit_text("Напиши заметку для дневника (до 2000 символов).\n\nОтправь текст следующим сообщением.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="diary_back")]]))
     await callback.answer()
 
 
@@ -1599,7 +1599,7 @@ async def weight_new(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.rsplit("_", 1)[1])
     await state.update_data(pet_id=pet_id)
     await state.set_state(WeightFlow.value)
-    await callback.message.edit_text("Введи вес в кг, например 4,25.\n\nОтправь значение следующим сообщением.")
+    await callback.message.edit_text("Введи вес в кг, например 4,25.\n\nОтправь значение следующим сообщением.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="weight_back")]]))
     await callback.answer()
 
 
@@ -1641,6 +1641,7 @@ async def reminder_start(callback: CallbackQuery, state: FSMContext):
     if not buttons:
         await callback.answer("Сначала добавь питомца.", show_alert=True)
         return
+    buttons.append([InlineKeyboardButton(text="⬅️ К календарю", callback_data="calendar_back")])
     await callback.message.edit_text("Для какого питомца напоминание?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1650,7 +1651,7 @@ async def reminder_pet(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.split("_")[1])
     await state.update_data(pet_id=pet_id)
     await state.set_state(ReminderFlow.title)
-    await callback.message.edit_text("Что нужно напомнить?\n\nОтветь следующим сообщением.")
+    await callback.message.edit_text("Что нужно напомнить?\n\nОтветь следующим сообщением.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]]))
     await callback.answer()
 
 
@@ -1768,6 +1769,7 @@ async def assignment_create_start(callback: CallbackQuery, state: FSMContext):
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"assignpet_{p[0]}")] for p in pets]
     await state.clear()
+    buttons.append([InlineKeyboardButton(text="⬅️ К поручениям", callback_data="assignments")])
     await callback.message.edit_text("Для какого питомца назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1789,6 +1791,7 @@ async def assignment_choose_pet(callback: CallbackQuery, state: FSMContext):
     for uid, role in members:
         display_name = await get_member_display_name(uid)
         buttons.append([InlineKeyboardButton(text=display_name[:60], callback_data=f"assignmember_{uid}")])
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="assignment_create")])
     await callback.message.edit_text("Кому назначить поручение?", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
     await callback.answer()
 
@@ -1802,7 +1805,7 @@ async def assignment_choose_member(callback: CallbackQuery, state: FSMContext):
         return
     await state.update_data(assigned_user_id=assigned_id)
     await state.set_state(AssignmentFlow.title)
-    await callback.message.edit_text("Напиши, что нужно сделать (до 100 символов).\n\nОтветь следующим сообщением.")
+    await callback.message.edit_text("Напиши, что нужно сделать (до 100 символов).\n\nОтветь следующим сообщением.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="assignments")]]))
     await callback.answer()
 
 
