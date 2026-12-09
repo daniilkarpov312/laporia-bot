@@ -313,6 +313,14 @@ async def choose_age_type(callback: CallbackQuery, state: FSMContext):
         await state.update_data(birth_date=None, approximate_age=None)
         await state.set_state(AddPet.gender)
         prompt = "Шаг 4 из 7. Укажи пол питомца."
+        await callback.message.edit_text(prompt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="♂️ Мальчик", callback_data="pet_gender_male")],
+            [InlineKeyboardButton(text="♀️ Девочка", callback_data="pet_gender_female")],
+            [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_gender_skip")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ]))
+        await callback.answer()
+        return
     await callback.message.edit_text(prompt)
     await callback.answer()
 
@@ -400,6 +408,51 @@ async def enter_gender(callback: CallbackQuery, state: FSMContext):
             [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_breed_skip")],
             [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
         ]))
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "pet_breed_skip")
+async def skip_pet_breed(callback: CallbackQuery, state: FSMContext):
+    await state.update_data(breed=None)
+    await state.set_state(AddPet.weight)
+    await callback.message.edit_text(
+        "Шаг 6 из 7.\n\nУкажи вес питомца в килограммах. Например: 3.5",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_weight_skip")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ])
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "pet_weight_skip")
+async def skip_pet_weight(callback: CallbackQuery, state: FSMContext):
+    await state.update_data(weight=None)
+    data = await state.get_data()
+    await database.add_pet(
+        user_id=callback.from_user.id,
+        name=data["name"],
+        animal_type=data["animal_type"],
+        birth_date=data.get("birth_date"),
+        approximate_age=data.get("approximate_age"),
+        gender=data.get("gender"),
+        breed=data.get("breed"),
+        weight=None
+    )
+    await state.clear()
+    await callback.message.edit_text(
+        "🎉 Питомец успешно добавлен!\n\n"
+        f"🐾 Кличка: {data['name']}\n"
+        f"Вид: {data['animal_type']}\n"
+        f"Возраст: {data.get('approximate_age') or data.get('birth_date') or 'Не указан'}\n"
+        f"Пол: {data.get('gender') or 'Не указан'}\n"
+        f"Порода: {data.get('breed') or 'Не указана'}\n"
+        "Вес: Не указан",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="list_pets")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        ])
+    )
     await callback.answer()
 
 
