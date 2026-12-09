@@ -242,10 +242,10 @@ async def start(message: Message, state: FSMContext):
         message.from_user.username
     )
     try:
-        # Не удаляем сразу сообщение с ReplyKeyboardRemove:
-        # Telegram-клиент должен успеть применить команду скрытия старой клавиатуры.
+        # Отправляем непустое сообщение вместе с командой удаления
+        # старой ReplyKeyboard: Telegram должен применить её до показа inline-меню.
         await message.answer(
-            " ",
+            "Старое меню обновлено.",
             reply_markup=ReplyKeyboardRemove()
         )
     except Exception as error:
