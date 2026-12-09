@@ -273,7 +273,7 @@ async def enter_name(message: Message, state: FSMContext):
     name = (message.text or "").strip()
 
     if not name or len(name) > 40:
-        await message.answer("Введи кличку длиной до 40 символов.")
+        await render_screen(message, "Введи кличку длиной до 40 символов.")
         return
 
     await state.update_data(name=name)
@@ -456,9 +456,7 @@ async def enter_breed(message: Message, state: FSMContext):
     if breed == "⏭ Пропустить":
         breed = None
     elif not breed or len(breed) > 60:
-        await message.answer(
-            "Укажи породу до 60 символов или пропусти."
-        )
+        await render_screen(message, "Укажи породу до 60 символов или пропусти.")
         return
 
     await state.update_data(breed=breed)
@@ -728,7 +726,7 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
     field = data.get("edit_field")
 
     if not value:
-        await message.answer("Сообщение пустое. Введи значение или нажми «❌ Отмена».")
+        await render_screen(message, "Сообщение пустое. Введи значение или нажми «❌ Отмена».")
         return
 
     db_field = field
@@ -742,7 +740,7 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
             try:
                 parsed = datetime.strptime(value, "%d.%m.%Y")
                 if parsed.date() > datetime.now(LOCAL_TZ).date():
-                    await message.answer("Дата рождения не может быть в будущем.")
+                    await render_screen(message, "Дата рождения не может быть в будущем.")
                     return
                 updates = [
                     ("birth_date", parsed.strftime("%Y-%m-%d")),
@@ -750,7 +748,7 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
                 ]
             except ValueError:
                 if len(value) > 50:
-                    await message.answer("Слишком длинное значение. Укажи возраст короче.")
+                    await render_screen(message, "Слишком длинное значение. Укажи возраст короче.")
                     return
                 updates = [
                     ("birth_date", None),
@@ -758,7 +756,7 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
                 ]
     elif field == "name":
         if len(value) > 40:
-            await message.answer("Кличка должна быть не длиннее 40 символов.")
+            await render_screen(message, "Кличка должна быть не длиннее 40 символов.")
             return
         updates = [("name", value)]
     elif field == "gender":
@@ -768,14 +766,14 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
             "не указан": None
         }
         if value.lower() not in normalized:
-            await message.answer("Введи «Мальчик», «Девочка» или «Не указан».")
+            await render_screen(message, "Введи «Мальчик», «Девочка» или «Не указан».")
             return
         updates = [("gender", normalized[value.lower()])]
     elif field == "breed":
         if value.lower() in ("не указана", "не указан", "нет"):
             value = None
         elif len(value) > 60:
-            await message.answer("Порода должна быть не длиннее 60 символов.")
+            await render_screen(message, "Порода должна быть не длиннее 60 символов.")
             return
         updates = [("breed", value)]
     elif field == "weight":
@@ -785,14 +783,14 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
             try:
                 value = float(value.replace(",", "."))
                 if not 0 < value <= 200:
-                    await message.answer("Вес должен быть больше 0 и не больше 200 кг.")
+                    await render_screen(message, "Вес должен быть больше 0 и не больше 200 кг.")
                     return
             except ValueError:
-                await message.answer("Введи вес числом, например 4.2, или «Не указан».")
+                await render_screen(message, "Введи вес числом, например 4.2, или «Не указан».")
                 return
         updates = [("weight", value)]
     else:
-        await message.answer("Не удалось определить поле для изменения.")
+        await render_screen(message, "Не удалось определить поле для изменения.")
         return
 
     for field_name, field_value in updates:
@@ -801,9 +799,13 @@ async def edit_pet_field_save(message: Message, state: FSMContext):
         )
 
     await state.clear()
-    await message.answer(
+    await render_screen(
+        message,
         "✅ Карточка обновлена! Остальные данные, задания и достижения сохранены.",
-        reply_markup=main_menu
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="list_pets")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        ])
     )
 
 
@@ -1033,7 +1035,7 @@ async def claim_weekly(callback: CallbackQuery):
         callback.from_user.id
     )
 
-    await callback.message.answer(
+    await callback.message.edit_text(
         "🏆 Твой прогресс обновлён!\n\n"
         f"Уровень: {owner_stats['level']}\n"
         f"Опыт: {owner_stats['xp']} XP"
@@ -1083,7 +1085,7 @@ async def complete_charity(callback: CallbackQuery):
         show_alert=True
     )
 
-    await callback.message.answer(response)
+    await callback.message.edit_text(response, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📅 К заданиям", callback_data="tasks_refresh")]]))
 
     await show_tasks(
         callback.message,
@@ -1278,7 +1280,7 @@ async def family_join_start(event, state: FSMContext):
     await state.clear()
     await state.set_state(FamilyJoin.invite_code)
     if isinstance(event, CallbackQuery):
-        await event.message.answer("Введи 8-значный код приглашения:")
+        await event.message.edit_text("Введи 8-значный код приглашения:\n\nОтправь код следующим сообщением.")
         await event.answer()
     else:
         await event.answer("Введи 8-значный код приглашения:")
@@ -1370,7 +1372,7 @@ async def diary_new(callback: CallbackQuery, state: FSMContext):
 async def diary_save(message: Message, state: FSMContext):
     value = (message.text or "").strip()
     if not value or len(value) > 2000:
-        await message.answer("Запись должна быть до 2000 символов.")
+        await render_screen(message, "Запись должна быть до 2000 символов.")
         return
     data = await state.get_data()
     ok = await database.add_diary_entry(message.from_user.id, data["pet_id"], value)
@@ -1546,7 +1548,7 @@ async def care_menu(message: Message, state: FSMContext):
     await state.clear()
     pets = await database.get_pets(message.from_user.id)
     if not pets:
-        await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
+        await render_screen(message, "Сначала добавь питомца.", reply_markup=main_menu)
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"carepet_{p[0]}")] for p in pets]
     buttons.append([InlineKeyboardButton(text="📋 Семейные поручения", callback_data="assignments")])
@@ -1631,11 +1633,11 @@ async def assignment_choose_member(callback: CallbackQuery, state: FSMContext):
 async def assignment_enter_title(message: Message, state: FSMContext):
     title = (message.text or "").strip()
     if not title or len(title) > 100:
-        await message.answer("Название поручения должно быть до 100 символов.")
+        await render_screen(message, "Название поручения должно быть до 100 символов.")
         return
     await state.update_data(title=title)
     await state.set_state(AssignmentFlow.due_on)
-    await message.answer("Укажи срок ДД.ММ.ГГГГ или отправь «-», если срока нет.")
+    await render_screen(message, "Укажи срок ДД.ММ.ГГГГ или отправь «-», если срока нет.")
 
 
 @dp.message(AssignmentFlow.due_on)
@@ -1646,12 +1648,12 @@ async def assignment_save(message: Message, state: FSMContext):
         try:
             due_on = datetime.strptime(raw, "%d.%m.%Y").date().isoformat()
         except ValueError:
-            await message.answer("Введи дату в формате ДД.ММ.ГГГГ или «-».")
+            await render_screen(message, "Введи дату в формате ДД.ММ.ГГГГ или «-».")
             return
     data = await state.get_data()
     ok = await database.assign_task(message.from_user.id, data["pet_id"], data["assigned_user_id"], data["title"], due_on)
     await state.clear()
-    await message.answer("✅ Поручение назначено." if ok else "Не удалось назначить поручение.", reply_markup=main_menu)
+    await render_screen(message, "✅ Поручение назначено." if ok else "Не удалось назначить поручение.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📋 К поручениям", callback_data="assignments")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
 
 
 @dp.callback_query(F.data == "assignments")
