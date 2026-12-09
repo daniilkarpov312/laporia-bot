@@ -716,7 +716,7 @@ async def menu_activity(callback: CallbackQuery):
     rows = await database.get_activity_log(callback.from_user.id)
     lines = ["📰 Последние события семьи", ""]
     for user_id, action, details, created_at in rows:
-        lines.append(f"• {action}: {details}\\n  {await get_member_display_name(user_id)} · {created_at}")
+        lines.append(f"• {action}: {details}\n  {await get_member_display_name(user_id)} · {created_at}")
     if not rows:
         lines.append("Пока событий нет.")
     await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
@@ -1034,7 +1034,7 @@ async def tasks_menu(message: Message, state: FSMContext):
 async def task_confirm(callback: CallbackQuery):
     task_id = int(callback.data.rsplit("_", 1)[1])
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Да, выполнить", callback_data=f"task_done_{task_id}")],
+        [InlineKeyboardButton(text="✅ Да, выполнить", callback_data=f"task_confirm_{task_id}")],
         [InlineKeyboardButton(text="↩️ Отмена", callback_data="task_cancel")]
     ])
     await callback.message.edit_text(
@@ -1046,7 +1046,7 @@ async def task_confirm(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "task_cancel")
 async def task_cancel(callback: CallbackQuery):
-    await callback.message.edit_text("Выполнение отменено. Прогресс не изменён.")
+    await callback.message.edit_text("Выполнение отменено. Прогресс не изменён.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📅 Вернуться к заданиям", callback_data="menu_tasks")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
     await callback.answer("Отменено")
 
 
@@ -1803,7 +1803,7 @@ async def assignment_confirm(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "assignment_cancel")
 async def assignment_cancel(callback: CallbackQuery):
-    await callback.message.edit_text("Выполнение поручения отменено. Изменений нет.")
+    await callback.message.edit_text("Выполнение поручения отменено. Изменений нет.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="📋 К поручениям", callback_data="assignments")],[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
     await callback.answer("Отменено")
 
 
@@ -1915,7 +1915,7 @@ async def send_daily_tasks_to_user(user_id: int, chat_id: int, today: str):
             buttons.append([
                 InlineKeyboardButton(
                     text=f"✅ Выполнить: {title[:35]}",
-                    callback_data=f"task_done_{task_id}"
+                    callback_data=f"task_confirm_{task_id}"
                 )
             ])
 
