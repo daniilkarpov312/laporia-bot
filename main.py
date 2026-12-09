@@ -792,7 +792,8 @@ async def show_tasks(message: Message, user_id: int):
     pets = await database.get_pets(user_id)
 
     if not pets:
-        await message.answer(
+        await render_screen(
+            message,
             "🐾 Сначала добавь питомца.\n\n"
             "Задания будут подбираться отдельно для каждой кошки или собаки.",
             reply_markup=main_menu
@@ -804,10 +805,7 @@ async def show_tasks(message: Message, user_id: int):
     tasks = await database.get_daily_tasks(user_id)
 
     if not tasks:
-        await message.answer(
-            "Сегодня задания пока не удалось сформировать. "
-            "Попробуй немного позже."
-        )
+        await render_screen(message, "Сегодня задания пока не удалось сформировать. Попробуй немного позже.", reply_markup=main_menu)
         return
 
     text = "📅 ЕЖЕДНЕВНЫЕ ЗАДАНИЯ\n\n"
@@ -901,10 +899,7 @@ async def show_tasks(message: Message, user_id: int):
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=buttons)
 
-    await message.answer(
-        text,
-        reply_markup=keyboard
-    )
+    await render_screen(message, text, reply_markup=keyboard)
 
 
 @dp.message(Command("tasks"))
@@ -1119,7 +1114,8 @@ async def show_achievements(message: Message, user_id: int):
         progress = min(stats["completed"], target)
         text += f"• {title} — {label}: {progress}/{target}\n"
 
-    await message.answer(
+    await render_screen(
+        message,
         text,
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
@@ -1271,7 +1267,7 @@ async def diary_save(message: Message, state: FSMContext):
     data = await state.get_data()
     ok = await database.add_diary_entry(message.from_user.id, data["pet_id"], value)
     await state.clear()
-    await message.answer("✅ Запись добавлена." if ok else "Не удалось сохранить запись.", reply_markup=main_menu)
+    await render_screen(message, "✅ Запись добавлена." if ok else "Не удалось сохранить запись.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
 
 
 @dp.message(F.text == "⚖️ История веса")
@@ -1281,7 +1277,18 @@ async def weight_menu(message: Message):
         await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
-    await message.answer("⚖️ Выбери питомца:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await render_screen(message, "⚖️ Выбери питомца:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@dp.callback_query(F.data == "weight_back")
+async def weight_back(callback: CallbackQuery):
+    pets = await database.get_pets(callback.from_user.id)
+    buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
+    await callback.message.edit_text(
+        "⚖️ Выбери питомца:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
+    )
+    await callback.answer()
 
 
 @dp.callback_query(F.data.regexp(r"^weight_\d+$"))
@@ -1292,8 +1299,9 @@ async def weight_select(callback: CallbackQuery):
     lines += [f"• {weight} кг — {recorded} · ID {author}" for weight, recorded, author in rows]
     if not rows:
         lines.append("История пока пустая.")
-    await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+    await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Записать вес", callback_data=f"weight_new_{pet_id}")],
+        [InlineKeyboardButton(text="⬅️ К выбору питомца", callback_data="weight_back")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ]))
     await callback.answer()
@@ -1304,7 +1312,7 @@ async def weight_new(callback: CallbackQuery, state: FSMContext):
     pet_id = int(callback.data.rsplit("_", 1)[1])
     await state.update_data(pet_id=pet_id)
     await state.set_state(WeightFlow.value)
-    await callback.message.answer("Введи вес в кг, например 4,25.")
+    await callback.message.edit_text("Введи вес в кг, например 4,25.\n\nОтправь значение следующим сообщением.")
     await callback.answer()
 
 
