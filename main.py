@@ -519,8 +519,8 @@ async def enter_weight(message: Message, state: FSMContext):
 
     await state.clear()
 
-    await message.answer(
-        "Шаг 7 из 7.\n\n"
+    await render_screen(
+        message,
         "🎉 Питомец успешно добавлен!\n\n"
         f"🐾 Кличка: {data['name']}\n"
         f"Вид: {data['animal_type']}\n"
@@ -528,7 +528,10 @@ async def enter_weight(message: Message, state: FSMContext):
         f"Пол: {data.get('gender') or 'Не указан'}\n"
         f"Порода: {data.get('breed') or 'Не указана'}\n"
         f"Вес: {str(data.get('weight')) + ' кг' if data.get('weight') else 'Не указан'}",
-        reply_markup=main_menu
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🐾 Мои питомцы", callback_data="list_pets")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
+        ])
     )
 
 
@@ -1331,7 +1334,7 @@ async def diary_menu(message: Message, state: FSMContext):
     await state.clear()
     pets = await database.get_pets(message.from_user.id)
     if not pets:
-        await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
+        await render_screen(message, "Сначала добавь питомца.", reply_markup=main_menu)
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"diary_{p[0]}")] for p in pets]
     await render_screen(message, "📖 Выбери питомца для дневника:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -1390,7 +1393,7 @@ async def diary_save(message: Message, state: FSMContext):
 async def weight_menu(message: Message):
     pets = await database.get_pets(message.from_user.id)
     if not pets:
-        await message.answer("Сначала добавь питомца.", reply_markup=main_menu)
+        await render_screen(message, "Сначала добавь питомца.", reply_markup=main_menu)
         return
     buttons = [[InlineKeyboardButton(text=f"🐾 {p[1]}", callback_data=f"weight_{p[0]}")] for p in pets]
     await render_screen(message, "⚖️ Выбери питомца:", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
@@ -1439,7 +1442,7 @@ async def weight_save(message: Message, state: FSMContext):
         if not 0 < value <= 200:
             raise ValueError
     except ValueError:
-        await message.answer("Введи вес от 0 до 200 кг.")
+        await render_screen(message, "Введи вес от 0 до 200 кг.")
         return
     data = await state.get_data()
     ok = await database.add_weight_record(message.from_user.id, data["pet_id"], value)
@@ -1487,7 +1490,7 @@ async def reminder_pet(callback: CallbackQuery, state: FSMContext):
 async def reminder_title(message: Message, state: FSMContext):
     title = (message.text or "").strip()
     if not title or len(title) > 100:
-        await message.answer("Название — до 100 символов.")
+        await render_screen(message, "Название — до 100 символов.")
         return
     await state.update_data(title=title)
     await state.set_state(ReminderFlow.date)
@@ -1501,7 +1504,7 @@ async def reminder_date(message: Message, state: FSMContext):
         if due < datetime.now(LOCAL_TZ).date():
             raise ValueError
     except ValueError:
-        await message.answer("Укажи сегодняшнюю или будущую дату ДД.ММ.ГГГГ.")
+        await render_screen(message, "Укажи сегодняшнюю или будущую дату ДД.ММ.ГГГГ.")
         return
     await state.update_data(remind_on=due.isoformat())
     await state.set_state(ReminderFlow.time)
@@ -1514,7 +1517,7 @@ async def reminder_time(message: Message, state: FSMContext):
     try:
         parsed_time = datetime.strptime(raw, "%H:%M").time()
     except ValueError:
-        await message.answer("Введи время в формате ЧЧ:ММ, например 09:30.")
+        await render_screen(message, "Введи время в формате ЧЧ:ММ, например 09:30.")
         return
     data = await state.get_data()
     ok = await database.add_reminder(
