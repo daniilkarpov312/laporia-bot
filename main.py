@@ -126,6 +126,9 @@ class EditPet(StatesGroup):
 class FamilyJoin(StatesGroup):
     invite_code = State()
 
+class PetTransferFlow(StatesGroup):
+    invite_code = State()
+
 class DiaryFlow(StatesGroup):
     text = State()
 
@@ -1156,12 +1159,97 @@ async def family_menu(message: Message, state: FSMContext):
         lines.append(f"• {display_name} — {label}")
         if info["owner_id"] == message.from_user.id and role != "owner":
             member_buttons.append([InlineKeyboardButton(text=f"Убрать: {display_name[:24]}", callback_data=f"family_remove_{user_id}")])
+    if info["owner_id"] == message.from_user.id:
+        member_buttons.append([InlineKeyboardButton(text="📦 Перенести питомца в другую семью", callback_data="pet_transfer_start")])
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")],
         *member_buttons,
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]
     ])
     await render_screen(message, "\n".join(lines), reply_markup=keyboard)
+
+
+@dp.callback_query(F.data == "pet_transfer_start")
+async def pet_transfer_start(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    info = await database.get_family_info(callback.from_user.id)
+    if info["owner_id"] != callback.from_user.id:
+        await callback.answer("Перенос доступен только владельцу семьи.", show_alert=True)
+        return
+    pets = await database.get_pets(callback.from_user.id)
+    if not pets:
+        await callback.answer("В семье пока нет питомцев.", show_alert=True)
+        return
+    buttons = [[InlineKeyboardButton(text=f"🐾 {pet[1]}", callback_data=f"pet_transfer_{pet[0]}")] for pet in pets]
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="family_back")])
+    await callback.message.edit_text(
+        "Выбери питомца, которого нужно перенести. Его дневник, вес, напоминания и история ухода переедут вместе с ним.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "family_back")
+async def family_back(callback: CallbackQuery):
+    info = await database.get_family_info(callback.from_user.id)
+    lines = ["👨‍👩‍👧‍👦 Семья Лапории", "", f"Участников: {info['member_count']}", f"Код приглашения: {info['invite_code']}", "", "Участники:"]
+    buttons = []
+    for user_id, role, joined_at in info["members"]:
+        display_name = await get_member_display_name(user_id)
+        lines.append(f"• {display_name} — {'Владелец' if role == 'owner' else 'Участник'}")
+        if info["owner_id"] == callback.from_user.id and role != "owner":
+            buttons.append([InlineKeyboardButton(text=f"Убрать: {display_name[:24]}", callback_data=f"family_remove_{user_id}")])
+    if info["owner_id"] == callback.from_user.id:
+        buttons.append([InlineKeyboardButton(text="📦 Перенести питомца в другую семью", callback_data="pet_transfer_start")])
+    buttons.append([InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")])
+    buttons.append([InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")])
+    await callback.message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("pet_transfer_"))
+async def pet_transfer_choose(callback: CallbackQuery, state: FSMContext):
+    try:
+        pet_id = int(callback.data.rsplit("_", 1)[1])
+    except ValueError:
+        await callback.answer("Некорректный питомец.", show_alert=True)
+        return
+    info = await database.get_family_info(callback.from_user.id)
+    if info["owner_id"] != callback.from_user.id:
+        await callback.answer("Перенос доступен только владельцу семьи.", show_alert=True)
+        return
+    pet = await database.get_pet(callback.from_user.id, pet_id)
+    if not pet:
+        await callback.answer("Питомец не найден.", show_alert=True)
+        return
+    await state.clear()
+    await state.update_data(transfer_pet_id=pet_id)
+    await state.set_state(PetTransferFlow.invite_code)
+    await callback.message.edit_text(
+        f"Перенос питомца «{pet[1]}». Введи код семьи, в которую нужно перенести карточку.\\n\\nВсе связанные записи будут сохранены."
+    )
+    await callback.answer()
+
+
+@dp.message(PetTransferFlow.invite_code)
+async def pet_transfer_finish(message: Message, state: FSMContext):
+    data = await state.get_data()
+    pet_id = data.get("transfer_pet_id")
+    result = await database.transfer_pet_to_family(message.from_user.id, pet_id, message.text or "")
+    await state.clear()
+    messages = {
+        "ok": "✅ Питомец и связанные записи перенесены в выбранную семью.",
+        "invalid_code": "Код должен состоять из 8 символов.",
+        "forbidden": "Перенос доступен только владельцу семьи.",
+        "pet_not_found": "Не удалось найти питомца в вашей семье.",
+        "family_not_found": "Семья с таким кодом не найдена. Проверь код и попробуй снова.",
+        "same_family": "Этот питомец уже находится в этой семье."
+    }
+    await render_screen(
+        message,
+        messages.get(result["status"], "Не удалось перенести питомца."),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="👨‍👩‍👧‍👦 К семье", callback_data="family_back")]])
+    )
 
 
 @dp.callback_query(F.data == "family_join")
