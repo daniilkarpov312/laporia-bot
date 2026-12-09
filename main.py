@@ -11,8 +11,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     Message,
     CallbackQuery,
-    ReplyKeyboardMarkup,
-    KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton
 )
@@ -93,13 +91,6 @@ main_menu = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="🍽 Уход и поручения", callback_data="menu_care"),
      InlineKeyboardButton(text="ℹ️ Помощь", callback_data="menu_help")]
 ])
-
-cancel_menu = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="❌ Отмена")]
-    ],
-    resize_keyboard=True
-)
 
 
 # =========================================================
@@ -233,17 +224,6 @@ async def add_pet_start(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     await state.set_state(AddPet.animal_type)
 
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [
-                KeyboardButton(text="🐱 Кошка"),
-                KeyboardButton(text="🐶 Собака")
-            ],
-            [KeyboardButton(text="❌ Отмена")]
-        ],
-        resize_keyboard=True
-    )
-
     await callback.message.edit_text(
         "Шаг 1 из 7.\n\nКого будем добавлять? Используй кнопки ниже.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -275,16 +255,6 @@ async def enter_name(message: Message, state: FSMContext):
 
     await state.update_data(name=name)
     await state.set_state(AddPet.age_type)
-
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="📅 Точная дата рождения")],
-            [KeyboardButton(text="🐾 Примерный возраст")],
-            [KeyboardButton(text="⏭ Пропустить")],
-            [KeyboardButton(text="❌ Отмена")]
-        ],
-        resize_keyboard=True
-    )
 
     await render_screen(
         message,
@@ -363,18 +333,6 @@ async def enter_approximate_age(message: Message, state: FSMContext):
 
 async def ask_gender(message: Message, state: FSMContext):
     await state.set_state(AddPet.gender)
-
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [
-                KeyboardButton(text="♂️ Мальчик"),
-                KeyboardButton(text="♀️ Девочка")
-            ],
-            [KeyboardButton(text="⏭ Пропустить")],
-            [KeyboardButton(text="❌ Отмена")]
-        ],
-        resize_keyboard=True
-    )
 
     await render_screen(
         message,
