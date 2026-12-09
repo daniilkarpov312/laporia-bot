@@ -38,7 +38,10 @@ DAILY_SEND_MINUTE = 0
 # =========================================================
 
 async def get_member_display_name(user_id: int) -> str:
-    """Возвращает имя Telegram-пользователя; ID остаётся запасным вариантом."""
+    """Берёт сохранённое имя участника; Telegram API — только запасной вариант."""
+    saved_name = await database.get_user_display_name(user_id)
+    if saved_name:
+        return saved_name
     try:
         chat = await bot.get_chat(user_id)
         full_name = " ".join(part for part in [chat.first_name, chat.last_name] if part)
@@ -107,6 +110,7 @@ class WeightFlow(StatesGroup):
 class ReminderFlow(StatesGroup):
     title = State()
     date = State()
+    time = State()
 
 
 class AssignmentFlow(StatesGroup):
@@ -123,7 +127,11 @@ class AssignmentFlow(StatesGroup):
 @dp.message(Command("start"))
 async def start(message: Message, state: FSMContext):
     await state.clear()
-    await database.register_user(message.from_user.id, message.chat.id)
+    await database.register_user(
+        message.from_user.id, message.chat.id,
+        message.from_user.first_name, message.from_user.last_name,
+        message.from_user.username
+    )
 
     await message.answer(
         "Привет! 🐾\n\n"
@@ -169,7 +177,7 @@ async def pets_menu(message: Message, state: FSMContext):
             ],
             [
                 InlineKeyboardButton(
-                    text="📋 Мои карточки",
+                    text="📋 Мои питомцы",
                     callback_data="list_pets"
                 )
             ],
@@ -1245,7 +1253,10 @@ async def weight_save(message: Message, state: FSMContext):
 async def calendar_menu(message: Message):
     rows = await database.get_reminders(message.from_user.id)
     lines = ["🗓 Напоминания семьи", ""]
-    lines += [f"• {due} — {pet}: {title}" for _, pet, title, due, notes, done in rows]
+    lines += [
+        f"• {datetime.strptime(due, '%Y-%m-%d').strftime('%d.%m.%Y')} в {remind_time} — {pet}: {title}"
+        for _, pet, title, due, remind_time, notes, done in rows
+    ]
     if not rows:
         lines.append("Активных напоминаний пока нет.")
     buttons = [[InlineKeyboardButton(text=f"✅ Готово: {title[:28]}", callback_data=f"reminder_done_{rid}")] for rid, pet, title, due, notes, done in rows]
@@ -1282,7 +1293,7 @@ async def reminder_title(message: Message, state: FSMContext):
         return
     await state.update_data(title=title)
     await state.set_state(ReminderFlow.date)
-    await message.answer("Введи дату ДД.ММ.ГГГГ.")
+    await message.answer("Введи дату ДД.ММ.ГГГГ.\nНапример: 15.12.2026.")
 
 
 @dp.message(ReminderFlow.date)
@@ -1294,10 +1305,32 @@ async def reminder_date(message: Message, state: FSMContext):
     except ValueError:
         await message.answer("Укажи сегодняшнюю или будущую дату ДД.ММ.ГГГГ.")
         return
+    await state.update_data(remind_on=due.isoformat())
+    await state.set_state(ReminderFlow.time)
+    await message.answer("Во сколько напомнить? Введи время в формате ЧЧ:ММ по Екатеринбургу.\nНапример: 09:30.")
+
+
+@dp.message(ReminderFlow.time)
+async def reminder_time(message: Message, state: FSMContext):
+    raw = (message.text or "").strip()
+    try:
+        parsed_time = datetime.strptime(raw, "%H:%M").time()
+    except ValueError:
+        await message.answer("Введи время в формате ЧЧ:ММ, например 09:30.")
+        return
     data = await state.get_data()
-    ok = await database.add_reminder(message.from_user.id, data["pet_id"], data["title"], due.isoformat())
+    ok = await database.add_reminder(
+        message.from_user.id, data["pet_id"], data["title"],
+        data["remind_on"], parsed_time.strftime("%H:%M")
+    )
     await state.clear()
-    await message.answer("✅ Напоминание сохранено." if ok else "Не удалось сохранить напоминание.", reply_markup=main_menu)
+    await message.answer(
+        "✅ Напоминание сохранено.\n"
+        f"Дата: {datetime.strptime(data['remind_on'], '%Y-%m-%d').strftime('%d.%m.%Y')}\n"
+        f"Время: {parsed_time.strftime('%H:%M')} (Екатеринбург, UTC+5)"
+        if ok else "Не удалось сохранить напоминание.",
+        reply_markup=main_menu
+    )
 
 
 @dp.message(F.text == "🍽 Уход и поручения")
@@ -1544,15 +1577,19 @@ async def send_daily_tasks_to_user(user_id: int, chat_id: int, today: str):
 
 
 async def send_due_reminders():
-    now_iso = datetime.now(LOCAL_TZ).date().isoformat()
-    due = await database.get_due_reminders(now_iso)
-    for reminder_id, family_id, pet_name, title, remind_on, notes in due:
+    now = datetime.now(LOCAL_TZ)
+    now_date = now.date().isoformat()
+    now_time = now.strftime("%H:%M")
+    due = await database.get_due_reminders(now_date, now_time)
+    for reminder_id, family_id, pet_name, title, remind_on, remind_time, notes in due:
         pending_chats = await database.get_pending_reminder_chats(reminder_id, family_id)
         for user_id, chat_id in pending_chats:
             try:
+                readable_date = datetime.strptime(remind_on, "%Y-%m-%d").strftime("%d.%m.%Y")
                 await bot.send_message(
                     chat_id,
-                    f"🔔 Напоминание для {pet_name}: {title}\nДата: {remind_on}"
+                    f"🔔 Напоминание для {pet_name}: {title}\n"
+                    f"Дата: {readable_date}\nВремя: {remind_time} (Екатеринбург)"
                     + (f"\n{notes}" if notes else "")
                 )
                 await database.mark_reminder_recipient_sent(reminder_id, user_id)
