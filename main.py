@@ -1127,9 +1127,10 @@ async def family_menu(message: Message, state: FSMContext):
     member_buttons = []
     for user_id, role, joined_at in info["members"]:
         label = "Владелец" if role == "owner" else "Участник"
-        lines.append(f"• {label} · ID {user_id}")
+        display_name = await get_member_display_name(user_id)
+        lines.append(f"• {display_name} — {label}")
         if info["owner_id"] == message.from_user.id and role != "owner":
-            member_buttons.append([InlineKeyboardButton(text=f"Убрать участника · {user_id}", callback_data=f"family_remove_{user_id}")])
+            member_buttons.append([InlineKeyboardButton(text=f"Убрать: {display_name[:24]}", callback_data=f"family_remove_{user_id}")])
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="➕ Вступить по коду", callback_data="family_join")],
         *member_buttons,
