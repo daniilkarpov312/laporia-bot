@@ -1719,7 +1719,8 @@ async def family_activity(message: Message):
         return
     lines = ["📰 Последние события семьи", ""]
     for user_id, action, details, created_at in rows:
-        lines.append(f"• {action}: {details}\n  Участник ID {user_id} · {created_at}")
+        display_name = await get_member_display_name(user_id)
+        lines.append(f"• {action}: {details}\n  {display_name} · {created_at}")
     await render_screen(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 Главное меню", callback_data="back_main")]]))
 
 
