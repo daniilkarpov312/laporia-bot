@@ -183,10 +183,7 @@ async def start(message: Message, state: FSMContext):
 async def cancel_add(message: Message, state: FSMContext):
     await state.clear()
 
-    await message.answer(
-        "Действие отменено. Ты вернулся в главное меню.",
-        reply_markup=main_menu
-    )
+    await render_screen(message, "Действие отменено. Ты вернулся в главное меню.", reply_markup=main_menu)
 
 
 # =========================================================
@@ -250,33 +247,25 @@ async def add_pet_start(callback: CallbackQuery, state: FSMContext):
         resize_keyboard=True
     )
 
-    await callback.message.answer(
-        "Шаг 1 из 7.\n\n"
-        "Кого будем добавлять?",
-        reply_markup=keyboard
+    await callback.message.edit_text(
+        "Шаг 1 из 7.\n\nКого будем добавлять? Используй кнопки ниже.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🐱 Кошка", callback_data="pet_type_cat")],
+            [InlineKeyboardButton(text="🐶 Собака", callback_data="pet_type_dog")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ])
     )
 
     await callback.answer()
 
 
-@dp.message(AddPet.animal_type)
-async def choose_animal(message: Message, state: FSMContext):
-    if message.text == "🐱 Кошка":
-        animal_type = "Кошка"
-    elif message.text == "🐶 Собака":
-        animal_type = "Собака"
-    else:
-        await message.answer("Выбери кошку или собаку кнопкой.")
-        return
-
+@dp.callback_query(F.data.in_({"pet_type_cat", "pet_type_dog"}))
+async def choose_animal(callback: CallbackQuery, state: FSMContext):
+    animal_type = "Кошка" if callback.data == "pet_type_cat" else "Собака"
     await state.update_data(animal_type=animal_type)
     await state.set_state(AddPet.name)
-
-    await message.answer(
-        "Шаг 2 из 7.\n\n"
-        "Как зовут питомца?",
-        reply_markup=cancel_menu
-    )
+    await callback.message.edit_text("Шаг 2 из 7.\n\nКак зовут питомца? Отправь кличку следующим сообщением.")
+    await callback.answer()
 
 
 @dp.message(AddPet.name)
@@ -300,40 +289,32 @@ async def enter_name(message: Message, state: FSMContext):
         resize_keyboard=True
     )
 
-    await message.answer(
-        "Шаг 3 из 7.\n\n"
-        "Как укажем возраст питомца?",
-        reply_markup=keyboard
+    await render_screen(
+        message,
+        "Шаг 3 из 7.\n\nКак укажем возраст питомца?",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📅 Точная дата рождения", callback_data="pet_age_birth")],
+            [InlineKeyboardButton(text="🐾 Примерный возраст", callback_data="pet_age_approx")],
+            [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_age_skip")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ])
     )
 
 
-@dp.message(AddPet.age_type)
-async def choose_age_type(message: Message, state: FSMContext):
-    if message.text == "📅 Точная дата рождения":
+@dp.callback_query(F.data.in_({"pet_age_birth", "pet_age_approx", "pet_age_skip"}))
+async def choose_age_type(callback: CallbackQuery, state: FSMContext):
+    if callback.data == "pet_age_birth":
         await state.set_state(AddPet.birth_date)
-
-        await message.answer(
-            "Введи дату рождения в формате ДД.ММ.ГГГГ.\n"
-            "Например: 15.08.2026"
-        )
-
-    elif message.text == "🐾 Примерный возраст":
+        prompt = "Введи дату рождения в формате ДД.ММ.ГГГГ.\nНапример: 15.08.2026"
+    elif callback.data == "pet_age_approx":
         await state.set_state(AddPet.approximate_age)
-
-        await message.answer(
-            "Укажи примерный возраст.\n\n"
-            "Например: 2 месяца, 1 год или около 3 лет."
-        )
-
-    elif message.text == "⏭ Пропустить":
-        await state.update_data(
-            birth_date=None,
-            approximate_age=None
-        )
-        await ask_gender(message, state)
-
+        prompt = "Укажи примерный возраст. Например: 2 месяца, 1 год или около 3 лет."
     else:
-        await message.answer("Выбери один из вариантов кнопкой.")
+        await state.update_data(birth_date=None, approximate_age=None)
+        await state.set_state(AddPet.gender)
+        prompt = "Шаг 4 из 7. Укажи пол питомца."
+    await callback.message.edit_text(prompt)
+    await callback.answer()
 
 
 @dp.message(AddPet.birth_date)
@@ -397,39 +378,29 @@ async def ask_gender(message: Message, state: FSMContext):
         resize_keyboard=True
     )
 
-    await message.answer(
-        "Шаг 4 из 7.\n\n"
-        "Укажи пол питомца.",
-        reply_markup=keyboard
+    await render_screen(
+        message,
+        "Шаг 4 из 7.\n\nУкажи пол питомца.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="♂️ Мальчик", callback_data="pet_gender_male")],
+            [InlineKeyboardButton(text="♀️ Девочка", callback_data="pet_gender_female")],
+            [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_gender_skip")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ])
     )
 
 
-@dp.message(AddPet.gender)
-async def enter_gender(message: Message, state: FSMContext):
-    options = {
-        "♂️ Мальчик": "Мальчик",
-        "♀️ Девочка": "Девочка",
-        "⏭ Пропустить": None
-    }
-
-    if message.text not in options:
-        await message.answer("Выбери вариант кнопкой.")
-        return
-
-    await state.update_data(gender=options[message.text])
+@dp.callback_query(F.data.in_({"pet_gender_male", "pet_gender_female", "pet_gender_skip"}))
+async def enter_gender(callback: CallbackQuery, state: FSMContext):
+    options = {"pet_gender_male": "Мальчик", "pet_gender_female": "Девочка", "pet_gender_skip": None}
+    await state.update_data(gender=options[callback.data])
     await state.set_state(AddPet.breed)
-
-    await message.answer(
-        "Шаг 5 из 7.\n\n"
-        "Укажи породу питомца или нажми «Пропустить».",
-        reply_markup=ReplyKeyboardMarkup(
-            keyboard=[
-                [KeyboardButton(text="⏭ Пропустить")],
-                [KeyboardButton(text="❌ Отмена")]
-            ],
-            resize_keyboard=True
-        )
-    )
+    await callback.message.edit_text("Шаг 5 из 7.\n\nУкажи породу питомца следующим сообщением или нажми кнопку «Пропустить».",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_breed_skip")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ]))
+    await callback.answer()
 
 
 @dp.message(AddPet.breed)
@@ -447,11 +418,13 @@ async def enter_breed(message: Message, state: FSMContext):
     await state.update_data(breed=breed)
     await state.set_state(AddPet.weight)
 
-    await message.answer(
-        "Шаг 6 из 7.\n\n"
-        "Укажи вес питомца в килограммах.\n"
-        "Например: 3.5\n\n"
-        "Если не знаешь вес, нажми «Пропустить»."
+    await render_screen(
+        message,
+        "Шаг 6 из 7.\n\nУкажи вес питомца в килограммах. Например: 3.5",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⏭ Пропустить", callback_data="pet_weight_skip")],
+            [InlineKeyboardButton(text="❌ Отмена", callback_data="back_main")]
+        ])
     )
 
 
