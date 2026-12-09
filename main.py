@@ -80,7 +80,14 @@ async def edit_callback_screen(callback: CallbackQuery, text: str, reply_markup=
     history.append((callback.message.text or "", callback.message.reply_markup))
     if len(history) > 30:
         del history[:-30]
-    await edit_callback_screen(callback,text, reply_markup=reply_markup)
+    if reply_markup is not None and not any(
+        button.callback_data in {"back_previous", "back_main"}
+        for row in reply_markup.inline_keyboard for button in row
+    ):
+        rows = [list(row) for row in reply_markup.inline_keyboard]
+        rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="back_previous")])
+        reply_markup = InlineKeyboardMarkup(inline_keyboard=rows)
+    await callback.message.edit_text(text, reply_markup=reply_markup)
     NAV_MESSAGES[chat_id] = callback.message.message_id
 
 
@@ -91,7 +98,7 @@ async def restore_previous_screen(callback: CallbackQuery):
         await callback.answer("Предыдущего экрана нет.", show_alert=True)
         return
     previous_text, previous_markup = history.pop()
-    await edit_callback_screen(callback,previous_text, reply_markup=previous_markup)
+    await callback.message.edit_text(previous_text, reply_markup=previous_markup)
     NAV_MESSAGES[chat_id] = callback.message.message_id
     await callback.answer()
 
