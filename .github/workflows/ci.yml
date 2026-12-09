@@ -24,3 +24,5 @@ jobs:
         run: python -m py_compile main.py database.py tests/test_pet_transfer.py
       - name: Run database transfer tests
         run: python -m unittest discover -s tests -v
+      - name: Check test discovery and suite
+        run: python -m unittest discover -s tests -v
