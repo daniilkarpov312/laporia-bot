@@ -1552,8 +1552,8 @@ async def send_due_reminders():
             try:
                 await bot.send_message(
                     chat_id,
-                    f"🔔 Напоминание для {pet_name}: {title}\\nДата: {remind_on}"
-                    + (f"\\n{notes}" if notes else "")
+                    f"🔔 Напоминание для {pet_name}: {title}\nДата: {remind_on}"
+                    + (f"\n{notes}" if notes else "")
                 )
                 await database.mark_reminder_recipient_sent(reminder_id, user_id)
             except Exception as error:
