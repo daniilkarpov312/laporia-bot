@@ -190,3 +190,117 @@ class DatabaseMigrationAndReminderTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class FamilyJoinAndPetDeletionTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        handle, self.db_path = tempfile.mkstemp(suffix=".sqlite3")
+        os.close(handle)
+        self.original_db_name = database.DB_NAME
+        database.DB_NAME = self.db_path
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.executescript("""
+                CREATE TABLE families (
+                    id INTEGER PRIMARY KEY,
+                    owner_id INTEGER NOT NULL,
+                    invite_code TEXT UNIQUE NOT NULL
+                );
+                CREATE TABLE family_members (
+                    family_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    role TEXT NOT NULL
+                );
+                CREATE TABLE pets (
+                    id INTEGER PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    family_id INTEGER NOT NULL
+                );
+                CREATE TABLE diary_entries (id INTEGER, family_id INTEGER, pet_id INTEGER);
+                CREATE TABLE weight_history (id INTEGER, family_id INTEGER, pet_id INTEGER);
+                CREATE TABLE reminders (id INTEGER, family_id INTEGER, pet_id INTEGER);
+                CREATE TABLE reminder_deliveries (reminder_id INTEGER, user_id INTEGER);
+                CREATE TABLE care_logs (id INTEGER, family_id INTEGER, pet_id INTEGER);
+                CREATE TABLE task_assignments (id INTEGER, family_id INTEGER, pet_id INTEGER);
+                CREATE TABLE activity_logs (id INTEGER, family_id INTEGER, pet_id INTEGER);
+                CREATE TABLE daily_tasks (id INTEGER, user_id INTEGER, pet_id INTEGER);
+                CREATE TABLE pet_progress (pet_id INTEGER PRIMARY KEY, xp INTEGER);
+                CREATE TABLE achievements (id INTEGER, user_id INTEGER, pet_id INTEGER);
+                INSERT INTO families VALUES (1, 10, 'OLD_FAM1');
+                INSERT INTO families VALUES (2, 20, 'NEW_FAM1');
+                INSERT INTO family_members VALUES (1, 10, 'owner');
+                INSERT INTO pets VALUES (99, 10, 1);
+                INSERT INTO pets VALUES (100, 10, 1);
+                INSERT INTO diary_entries VALUES (1, 1, 99);
+                INSERT INTO weight_history VALUES (2, 1, 99);
+                INSERT INTO reminders VALUES (3, 1, 99);
+                INSERT INTO reminder_deliveries VALUES (3, 10);
+                INSERT INTO care_logs VALUES (4, 1, 99);
+                INSERT INTO task_assignments VALUES (5, 1, 99);
+                INSERT INTO activity_logs VALUES (6, 1, 99);
+                INSERT INTO daily_tasks VALUES (7, 10, 99);
+                INSERT INTO pet_progress VALUES (99, 25);
+                INSERT INTO achievements VALUES (8, 10, 99);
+            """)
+            await db.commit()
+
+    async def asyncTearDown(self):
+        database.DB_NAME = self.original_db_name
+        if os.path.exists(self.db_path):
+            os.remove(self.db_path)
+
+    async def test_join_family_moves_all_pets_and_history(self):
+        result = await database.join_family(10, "NEW_FAM1")
+        self.assertEqual(result["status"], "ok")
+        async with aiosqlite.connect(self.db_path) as db:
+            pets = await (await db.execute(
+                "SELECT id, family_id FROM pets ORDER BY id"
+            )).fetchall()
+            self.assertEqual(pets, [(99, 2), (100, 2)])
+            for table in (
+                "diary_entries", "weight_history", "reminders",
+                "care_logs", "task_assignments", "activity_logs"
+            ):
+                row = await (await db.execute(
+                    f"SELECT family_id, pet_id FROM {table} WHERE pet_id = 99"
+                )).fetchone()
+                self.assertEqual(row, (2, 99), table)
+            # Эти таблицы связаны с питомцем по pet_id и не должны теряться.
+            self.assertEqual(await (await db.execute(
+                "SELECT user_id, pet_id FROM daily_tasks WHERE pet_id = 99"
+            )).fetchone(), (10, 99))
+            self.assertEqual(await (await db.execute(
+                "SELECT xp FROM pet_progress WHERE pet_id = 99"
+            )).fetchone(), (25,))
+            self.assertEqual(await (await db.execute(
+                "SELECT user_id, pet_id FROM achievements WHERE pet_id = 99"
+            )).fetchone(), (10, 99))
+            self.assertEqual(await (await db.execute(
+                "SELECT reminder_id, user_id FROM reminder_deliveries"
+            )).fetchone(), (3, 10))
+
+    async def test_only_owner_can_delete_pet_and_delete_cleans_related_rows(self):
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("INSERT INTO family_members VALUES (1, 11, 'member')")
+            await db.commit()
+        denied = await database.delete_pet_from_family(11, 99)
+        self.assertEqual(denied["status"], "forbidden")
+        deleted = await database.delete_pet_from_family(10, 99)
+        self.assertEqual(deleted["status"], "ok")
+        async with aiosqlite.connect(self.db_path) as db:
+            for table in (
+                "pets", "diary_entries", "weight_history", "reminders",
+                "care_logs", "task_assignments", "activity_logs",
+                "daily_tasks", "pet_progress", "achievements"
+            ):
+                count = await (await db.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE pet_id = 99"
+                )).fetchone()
+                self.assertEqual(count[0], 0, table)
+            self.assertEqual(await (await db.execute(
+                "SELECT COUNT(*) FROM reminder_deliveries WHERE reminder_id = 3"
+            )).fetchone(), (0,))
+            # Карточка другого питомца остаётся нетронутой.
+            self.assertEqual(await (await db.execute(
+                "SELECT family_id FROM pets WHERE id = 100"
+            )).fetchone(), (1,))
