@@ -1244,6 +1244,45 @@ async def transfer_pet_to_family(owner_id, pet_id, invite_code):
     return {"status": "ok", "family_id": target_family_id}
 
 
+async def delete_pet_from_family(owner_id, pet_id):
+    """Удаляет карточку и связанные данные только по подтверждению владельца."""
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        cursor = await db.execute(
+            "SELECT family_id, role FROM family_members WHERE user_id = ?",
+            (owner_id,)
+        )
+        actor = await cursor.fetchone()
+        if not actor or actor[1] != "owner":
+            await db.rollback()
+            return {"status": "forbidden"}
+        family_id = actor[0]
+        cursor = await db.execute(
+            "SELECT id FROM pets WHERE id = ? AND family_id = ?",
+            (pet_id, family_id)
+        )
+        if not await cursor.fetchone():
+            await db.rollback()
+            return {"status": "pet_not_found"}
+        cursor = await db.execute(
+            "SELECT id FROM reminders WHERE pet_id = ? AND family_id = ?",
+            (pet_id, family_id)
+        )
+        reminder_ids = [row[0] for row in await cursor.fetchall()]
+        for reminder_id in reminder_ids:
+            await db.execute("DELETE FROM reminder_deliveries WHERE reminder_id = ?", (reminder_id,))
+        for table in (
+            "diary_entries", "weight_history", "reminders",
+            "care_logs", "task_assignments", "activity_logs",
+            "daily_tasks", "pet_progress"
+        ):
+            await db.execute(f"DELETE FROM {table} WHERE pet_id = ?", (pet_id,))
+        await db.execute("DELETE FROM achievements WHERE pet_id = ?", (pet_id,))
+        await db.execute("DELETE FROM pets WHERE id = ? AND family_id = ?", (pet_id, family_id))
+        await db.commit()
+    return {"status": "ok"}
+
+
 async def join_family(user_id, invite_code):
     code = (invite_code or "").strip().upper()
     if len(code) != 8:
@@ -1266,11 +1305,7 @@ async def join_family(user_id, invite_code):
             if existing[0] == family_id:
                 await db.rollback()
                 return {"status": "already_member"}
-            # Разрешаем перейти из автоматически созданной пустой личной семьи.
-            cursor = await db.execute(
-                "SELECT COUNT(*) FROM pets WHERE family_id = ?", (existing[0],)
-            )
-            pet_count = (await cursor.fetchone())[0]
+            # Личная семья может переехать целиком вместе со всеми питомцами и их историей.
             cursor = await db.execute(
                 "SELECT COUNT(*) FROM family_members WHERE family_id = ?", (existing[0],)
             )
@@ -1279,9 +1314,21 @@ async def join_family(user_id, invite_code):
                 "SELECT owner_id FROM families WHERE id = ?", (existing[0],)
             )
             old_owner = await cursor.fetchone()
-            if pet_count or member_count != 1 or not old_owner or old_owner[0] != user_id:
+            if member_count != 1 or not old_owner or old_owner[0] != user_id or existing[1] != "owner":
                 await db.rollback()
                 return {"status": "in_other_family"}
+            for table in (
+                "diary_entries", "weight_history", "reminders",
+                "care_logs", "task_assignments", "activity_logs"
+            ):
+                await db.execute(
+                    f"UPDATE {table} SET family_id = ? WHERE family_id = ?",
+                    (family_id, existing[0])
+                )
+            await db.execute(
+                "UPDATE pets SET family_id = ? WHERE family_id = ?",
+                (family_id, existing[0])
+            )
             await db.execute("DELETE FROM family_members WHERE user_id = ?", (user_id,))
             await db.execute("DELETE FROM families WHERE id = ?", (existing[0],))
         await db.execute(
